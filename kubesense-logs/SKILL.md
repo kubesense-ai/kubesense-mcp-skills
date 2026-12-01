@@ -103,8 +103,8 @@ terms separated by a space (or `AND`) must all hold, `OR` gives alternatives, pa
 group. `AND` binds tighter than `OR`. Numeric fields take `field>n`, `>=`, `<`, `<=`.
 
 **Log text** is `body`, and a word alone, `timeout`, means `body:timeout`. It matches the whole word
-(a token), so it finds "request timeout" but not "timeouts". `body:"node-agent"` matches
-rows that contain all of its words anywhere; `body:(timeout AND refused)` needs both words;
+(a token), so it finds "request timeout" but not "timeouts". `body:"node-agent"` or
+`body:"16.1.1"` is a phrase: it matches rows that contain exactly that text; `body:(timeout AND refused)` needs both words;
 `body:*timeout*` is a substring. Every body match ignores case.
 
 **Quoting.** Quote a value that has a space or a colon: `body:"connection refused"`,
