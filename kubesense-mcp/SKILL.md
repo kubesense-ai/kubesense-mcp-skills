@@ -26,6 +26,7 @@ each have to redefine it.
 | dashboards — read, create, edit | [kubesense-dashboards](../kubesense-dashboards/SKILL.md) |
 | log pipelines — list, read, create, edit (parse, mask, drop logs at ingestion) | [kubesense-log-pipelines](../kubesense-log-pipelines/SKILL.md) |
 | real user monitoring — sessions, page views, web vitals, frontend errors, slow requests | [kubesense-rum](../kubesense-rum/SKILL.md) |
+| LLM observability — LLM traces and spans, tokens, cost, model latency | [kubesense-llm](../kubesense-llm/SKILL.md) |
 
 ## Connection
 
@@ -57,6 +58,7 @@ Liveness: `GET /mcp_health`. To confirm *who* you are authenticated as, call
 | `logs` | `search-logs`, `analyze-logs`, `execute-spl`, `validate-spl`, logs in `execute-sql` |
 | `traces` | `search-traces`, `analyze-traces`, `get-distributed-trace`, `get-service-map`, `list-issues`, `list-workloads`, `get-workload-detail`, traces in `execute-sql` |
 | `rum` | `search-rum`, `analyze-*` and `execute-sql` over `rum_*` signals |
+| `llm` | `search-llm-traces`, `analyze-llm-traces`, `get-fields` with `signal: "llm"` |
 | `infrastructure` | `list-clusters`, `list-nodes`, `get-node-detail`, `list-pods`, `get-pod-detail`, `get-infra-issues`, `get-recent-changes`, `list-cloud-integrations`, `get-available-metrics`, `get-metric-labels`, `analyze-metrics`, `events` queries |
 | `alerts` | `list-alerts`, `list-active-alerts`, `list-alert-rules`, `get-alert-details`, `get-alert-history`, `list-notification-channels`, `create-alert` (write) |
 | `dashboard` | `list-dashboards`, `get-dashboard-details`, `create-dashboard` and `update-dashboard` (write); `run-dashboard-panel` checks the modules of the panel's own signal |
@@ -84,13 +86,13 @@ total, only `returned=<n> truncated=<bool>`.
 Set `MCP_LOG_LEVEL=debug` server-side to log per-call argument payloads without raising
 the global log level.
 
-## Tools (46)
+## Tools (48)
 
 **Discovery — call before querying**
 
 | Tool | Returns |
 |---|---|
-| `get-fields` | Field catalog for one `signal` (`logs`, `traces`, `events`, or a RUM signal: `rum_session`, `rum_view`, `rum_action`, `rum_error`, `rum_resource`, `rum_long_task`) in a window |
+| `get-fields` | Field catalog for one `signal` (`logs`, `traces`, `events`, or a RUM signal: `rum_session`, `rum_view`, `rum_action`, `rum_error`, `rum_resource`, `rum_long_task`, or `llm`) in a window |
 | `get-available-metrics` | Metric names |
 | `get-metric-labels` | Label names on one metric |
 
@@ -108,8 +110,10 @@ output. Use `get-fields`.
 | `search-logs` | Raw log rows (default 10), each with `timestamp`, `body`, `type`, `service`, `namespace`, `domain`, `instance`, `container` unless `required_fields` says otherwise (`uid` only when listed) |
 | `search-traces` | Raw span rows (default 10) |
 | `search-rum` | Raw RUM rows for one `rum_<type>` signal (default 10, max 200), paged with `next_cursor` |
+| `search-llm-traces` | Raw LLM traces (`level: "trace"`, default) or spans (`level: "span"`), KQL `query`, paged with `next_cursor`. See [kubesense-llm](../kubesense-llm/SKILL.md) |
 | `analyze-logs` | Aggregated log series |
 | `analyze-traces` | Aggregated span series |
+| `analyze-llm-traces` | Tokens, cost and latency of LLM spans (counts, sums, averages, percentiles, error rate), grouped by model, user, session and more. See [kubesense-llm](../kubesense-llm/SKILL.md) |
 | `analyze-metrics` | PromQL result |
 | `analyze-telemetry` | Multiple queries + formulas in one call; sub-queries may be logs, traces, metrics, events or RUM (`selectedMode: rum_<type>`) |
 | `get-distributed-trace` | Full span tree for one `trace_id` |
@@ -248,6 +252,7 @@ Say "domain" to users for what the API calls a `cluster`; tool names, field name
 ```
 logs / traces:  get-fields (signal)       →  search-* / analyze-*
 rum:            get-fields (rum_<type>)   →  analyze-telemetry / search-rum
+llm:            get-fields (llm)          →  analyze-llm-traces / search-llm-traces
 metrics:        get-available-metrics     →  get-metric-labels  →  analyze-metrics
 clusters:       list-clusters             →  anything with a "clusters" filter
 ```
@@ -400,6 +405,8 @@ with a hint naming the argument to use, before anything runs. To translate an ol
 |---|---|
 | "show me recent errors" | `search-logs` |
 | "list the crashes / slowest sessions / failed requests" | `search-rum` |
+| "which LLM calls were slow or failed", "show this user's LLM traces" | `search-llm-traces` |
+| "how many tokens / how much did LLM calls cost", "which model is slowest" | `analyze-llm-traces` ([kubesense-llm](../kubesense-llm/SKILL.md)) |
 | "how many errors in the last hour" | `analyze-logs`, `row_count` |
 | "top / most common errors" | `analyze-logs`, `row_count` grouped by `pattern` with a `query` ([kubesense-logs](../kubesense-logs/SKILL.md#top--most-common-errors-group-by-pattern)) |
 | "p99 latency for checkout" | `analyze-traces`, `p99` over `duration_ms` |
@@ -547,8 +554,9 @@ reads `total_count=unknown … counts_timed_out=true`. The header also has
 keep paging until a page returns fewer rows than `page_size`, and tell the user the totals
 are unknown.
 
-`search-rum` is the exception: it returns a `next_cursor`, a page token bound to the query, that you pass back with the same query arguments. See
-[kubesense-rum](../kubesense-rum/SKILL.md#search-rum).
+`search-rum` and `search-llm-traces` are the exception: each returns a `next_cursor`, a page token bound to the query, that you pass back with the same query arguments. See
+[kubesense-rum](../kubesense-rum/SKILL.md#search-rum) and
+[kubesense-llm](../kubesense-llm/SKILL.md#search-llm-traces).
 
 Inventory and alert tools *do* paginate conventionally, with `page`/`page_size` (default
 50) or `limit`/`offset`.

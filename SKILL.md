@@ -1,11 +1,11 @@
 ---
 name: kubesense-skills
-description: Use when the user asks about their KubeSense-monitored Kubernetes clusters or the apps on them and you need to pick which KubeSense skill applies — routes logs, traces, metrics, RUM, SQL, SPL, infra, alerts, dashboards, SLO, log-pipeline and service-map questions to the right skill.
+description: Use when the user asks about their KubeSense-monitored Kubernetes clusters or the apps on them and you need to pick which KubeSense skill applies — routes logs, traces, metrics, RUM, LLM, SQL, SPL, infra, alerts, dashboards, SLO, log-pipeline and service-map questions to the right skill.
 metadata:
   version: "3.0.0"
   author: kubesense
   repository: https://github.com/kubesense-ai/kubesense-mcp-skills
-  tags: kubesense,observability,kubernetes,logs,traces,metrics,rum,alerts,dashboards,slo,mcp,cloud,aws,gcp,azure
+  tags: kubesense,observability,kubernetes,logs,traces,metrics,rum,llm,alerts,dashboards,slo,mcp,cloud,aws,gcp,azure
 ---
 
 # KubeSense Skills
@@ -21,6 +21,7 @@ Observability skills for KubeSense, grouped by telemetry surface.
 | **kubesense-traces** | Spans, latency percentiles, error rates, distributed-trace waterfalls |
 | **kubesense-metrics** | PromQL/MetricsQL over Kubernetes, infrastructure and cloud-provider (AWS/GCP/Azure/Atlas/Confluent/Kong) metrics |
 | **kubesense-rum** | Real user monitoring: sessions, page views, web vitals, frontend errors, slow requests from browser and mobile apps |
+| **kubesense-llm** | LLM observability: LLM traces and spans, token usage, cost, model latency |
 | **kubesense-spl** | SPL — the piped log query language, and its inverted field contract |
 | **kubesense-sql** | Raw ClickHouse SQL over logs and traces — joins, CTEs, window functions |
 | **kubesense-infra** | Cluster inventory: clusters, nodes, pods, workloads, infra failures, recent deploys |
@@ -38,6 +39,7 @@ Observability skills for KubeSense, grouped by telemetry surface.
 | "what does X depend on / what calls X / blast radius / service map" | kubesense-mcp (`get-service-map`) |
 | "CPU, memory, disk, saturation, capacity" | kubesense-metrics |
 | "page load time / LCP / frontend errors / crashes / user sessions / slow requests in the browser or app" | kubesense-rum |
+| "which LLM calls failed / how many tokens / what do LLM calls cost / which model is slowest" | kubesense-llm |
 | "how is my RDS / EC2 / Azure VM / Atlas cluster doing" | kubesense-metrics |
 | "which cloud accounts are connected / why is my AWS dashboard empty" | kubesense-metrics (`list-cloud-integrations`) |
 | "what's running / why is this pod restarting / what changed" | kubesense-infra |

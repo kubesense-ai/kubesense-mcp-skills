@@ -15,6 +15,7 @@ skill for the tool layer they share.
 | **kubesense-traces** | Spans, latency percentiles, error rates, distributed traces |
 | **kubesense-metrics** | PromQL/MetricsQL over Kubernetes and infrastructure metrics |
 | **kubesense-rum** | Real user monitoring: sessions, views, actions, errors, resources, long tasks |
+| **kubesense-llm** | LLM observability: LLM traces and spans, tokens, cost, model latency |
 | **kubesense-sql** | Raw ClickHouse SQL over logs and traces — joins, CTEs, window functions |
 | **kubesense-spl** | SPL — the piped log query language, and its inverted field contract |
 | **kubesense-infra** | Clusters, nodes, pods, workloads, infra failures, recent deploys |
@@ -28,7 +29,7 @@ skill for the tool layer they share.
 > [!IMPORTANT]
 > **Always pass `--full-depth`.** This repo has a root `SKILL.md` (the umbrella index), and
 > the installer stops there unless told to search deeper — so without the flag it finds
-> **1** skill instead of **13**, and does so *silently*. Every command below includes it.
+> **1** skill instead of **14**, and does so *silently*. Every command below includes it.
 >
 > `references/` directories are **not** the reason for the flag. They are copied
 > automatically as part of a skill, nested subdirectories included.
@@ -52,6 +53,7 @@ npx skills add kubesense-ai/kubesense-mcp-skills \
   --skill kubesense-traces \
   --skill kubesense-metrics \
   --skill kubesense-rum \
+  --skill kubesense-llm \
   --skill kubesense-sql \
   --skill kubesense-spl \
   --skill kubesense-infra \
@@ -74,7 +76,7 @@ npx skills add kubesense-ai/kubesense-mcp-skills --skill kubesense-dashboards --
 npx skills add kubesense-ai/kubesense-mcp-skills --list --full-depth
 ```
 
-Should report **13 skills**. If it says 1, the `--full-depth` flag is missing.
+Should report **14 skills**. If it says 1, the `--full-depth` flag is missing.
 
 ### Unattended installs
 
@@ -120,7 +122,7 @@ claude mcp add --scope user --transport http kubesense \
 Verify with `GET /mcp_health`, then ask your agent to call `get-current-user` — it
 returns the identity the session resolved to and needs no arguments.
 
-Access is scoped by the same RBAC as the UI: `logs`, `traces`, `infrastructure`, `rum`,
+Access is scoped by the same RBAC as the UI: `logs`, `traces`, `infrastructure`, `rum`, `llm`,
 `alerts` and log pipelines (`log_rule_group`) modules are resolved per tool call. A permission error names the module.
 
 ## Which Skill Do I Want?
@@ -131,6 +133,7 @@ Access is scoped by the same RBAC as the UI: `logs`, `traces`, `infrastructure`,
 | "p99 latency by service", "which hop is slow" | kubesense-traces |
 | "memory usage", "am I near the limit" | kubesense-metrics |
 | "how slow is the checkout page", "which browsers crash", "sessions with errors" | kubesense-rum |
+| "which LLM calls failed", "token usage by model", "what do LLM calls cost" | kubesense-llm |
 | "what's running", "why is this pod restarting", "did we deploy" | kubesense-infra |
 | "alert me when 5xx > 1%", "what's firing", "port this Datadog monitor" | kubesense-alerts |
 | "build a dashboard for the payments service" | kubesense-dashboards |
@@ -175,6 +178,7 @@ kubesense-metrics/SKILL.md
   references/metric-catalog.md
 kubesense-rum/SKILL.md
   references/field-catalog.md       hand-maintained; mirrors kubeapi rum_catalog.go
+kubesense-llm/SKILL.md
 kubesense-infra/SKILL.md
 kubesense-alerts/SKILL.md
   references/import-json.md
