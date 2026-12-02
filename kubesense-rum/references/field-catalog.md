@@ -51,7 +51,7 @@ The fields each RUM event type accepts in `query`, `group_by_fields`, `fields` a
 | `country` | string | yes | yes |  |  |  |
 | `scope_name` | string | yes | yes |  |  |  |
 | `scope_version` | string | yes | yes |  |  |  |
-| `build_version` | string | no | yes |  |  |  |
+| `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
 | `user_name` | string | yes | yes |  |  |  |
@@ -77,7 +77,7 @@ The fields each RUM event type accepts in `query`, `group_by_fields`, `fields` a
 | `view_count` | number | - | yes |  |  |  |
 | `action_count` | number | - | yes |  |  |  |
 | `error_count` | number | - | yes |  |  |  |
-| `crash_count` | number | - | yes |  |  |  |
+| `crash_count` | number | - | yes | mobile |  |  |
 | `resource_count` | number | - | yes |  |  |  |
 | `long_task_count` | number | - | yes |  |  |  |
 | `frozen_frame_count` | number | - | yes | mobile |  |  |
@@ -113,7 +113,7 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`.
 | `country` | string | yes | yes |  |  |  |
 | `scope_name` | string | yes | yes |  |  |  |
 | `scope_version` | string | yes | yes |  |  |  |
-| `build_version` | string | no | yes |  |  |  |
+| `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
 | `user_name` | string | yes | yes |  |  |  |
@@ -152,7 +152,7 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`.
 | `loading_time` | number | - | no |  |  | nanoseconds; use `loading_time_ms` / `_s` to filter |
 | `action_count` | number | - | yes |  |  |  |
 | `error_count` | number | - | yes |  |  |  |
-| `crash_count` | number | - | yes |  |  |  |
+| `crash_count` | number | - | yes | mobile |  |  |
 | `long_task_count` | number | - | yes |  |  |  |
 | `frozen_frame_count` | number | - | yes | mobile |  |  |
 | `resource_count` | number | - | yes |  |  |  |
@@ -208,7 +208,7 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `country` | string | yes | yes |  |  |  |
 | `scope_name` | string | yes | yes |  |  |  |
 | `scope_version` | string | yes | yes |  |  |  |
-| `build_version` | string | no | yes |  |  |  |
+| `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
 | `user_name` | string | yes | yes |  |  |  |
@@ -242,7 +242,7 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `view_in_foreground` | boolean | - | yes | mobile |  |  |
 | `loading_time` | number | - | no |  |  | nanoseconds; use `loading_time_ms` / `_s` to filter |
 | `error_count` | number | - | yes |  |  |  |
-| `crash_count` | number | - | yes |  |  |  |
+| `crash_count` | number | - | yes | mobile |  |  |
 | `long_task_count` | number | - | yes |  |  |  |
 | `resource_count` | number | - | yes |  |  |  |
 
@@ -275,7 +275,7 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `country` | string | yes | yes |  |  |  |
 | `scope_name` | string | yes | yes |  |  |  |
 | `scope_version` | string | yes | yes |  |  |  |
-| `build_version` | string | no | yes |  |  |  |
+| `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
 | `user_name` | string | yes | yes |  |  |  |
@@ -318,7 +318,7 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `error_message` | string | yes | yes |  |  | free search; group label is the first 200 characters |
 | `fingerprint` | string | no | yes |  |  | free search; groupable |
 | `handling` | string | no | yes |  |  |  |
-| `is_crash` | boolean | - | yes |  |  |  |
+| `is_crash` | boolean | - | yes | mobile |  |  |
 | `issue_id` | string | no | yes |  |  | free search; groupable |
 | `severity` | string | no | yes |  | `is_crash` | values: `crash` `error` |
 | `view_in_foreground` | boolean | - | yes | mobile |  |  |
@@ -354,7 +354,7 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `country` | string | yes | yes |  |  |  |
 | `scope_name` | string | yes | yes |  |  |  |
 | `scope_version` | string | yes | yes |  |  |  |
-| `build_version` | string | no | yes |  |  |  |
+| `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
 | `user_name` | string | yes | yes |  |  |  |
@@ -443,7 +443,7 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `country` | string | yes | yes |  |  |  |
 | `scope_name` | string | yes | yes |  |  |  |
 | `scope_version` | string | yes | yes |  |  |  |
-| `build_version` | string | no | yes |  |  |  |
+| `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
 | `user_name` | string | yes | yes |  |  |  |
