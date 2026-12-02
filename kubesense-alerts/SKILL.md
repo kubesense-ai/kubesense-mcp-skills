@@ -610,7 +610,7 @@ that signal first: each event type has its own fields.
   event type its signal names, so errors ÷ views is not one rule.
 - **Refusals are the save's own.** The tool builds the query; which fields the event type
   can measure, group or filter on is decided by the same check the API runs before it
-  stores the rule, and its message comes back verbatim (`LIKE is not supported on view_url;
+  stores the rule, and its message comes back verbatim (`LIKE is not supported on view_id;
   use = or IN`, `lcp is not a field of error`, `cannot group by session_id`). Fix what it
   names rather than retrying.
 - **`query` is KQL, the same text `search-rum` takes**, with one limit: an attribute takes exact

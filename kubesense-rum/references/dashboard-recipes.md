@@ -153,8 +153,6 @@ Group a `row_count` panel (`table` or `topList`) by one of these `rum_error` fie
 |---|---|---|
 | `error_message` | first 200 characters | error |
 | `issue_id` | the id | error |
-| `fingerprint` | the id | error |
-| `view_url` | URL path, no query string or fragment | view, action, error, resource, long_task |
 | `resource_url` | URL path, no query string or fragment | error, resource |
 
 ```json
@@ -169,7 +167,7 @@ Group a `row_count` panel (`table` or `topList`) by one of these `rum_error` fie
 
 Grouping returns the top N groups by the measure, N being the page size (`pagination.page_size`
 on a panel query, `limit` in `analyze-telemetry`). These fields are still not LIKE-able.
-Because the URL label is a path, filtering on it with `view_url:"/cart"` matches only
+Because the URL label is a path, filtering on it with `resource_url:"/api/cart"` matches only
 URLs that have no query string; a drill-down from a group needs the path to match the
 full stored URL, so prefer filtering on `view_name` or `issue_id` for drill-downs. A message
 longer than 200 characters is grouped by its first 200; filters still read the full text.

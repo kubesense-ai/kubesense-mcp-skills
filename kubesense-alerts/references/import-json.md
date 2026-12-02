@@ -252,8 +252,8 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
   (`">"` is refused). Numeric conditions take numbers:
   `{ "field": "lcp_ms", "operation": "GT", "values": [2500] }` (the `_ms` / `_s` twins are
   converted to nanoseconds) is the same filter as `lcp` `GT` `[2500000000]`.
-- `LIKE` works on `view_name` for `view` rules only; `view_url`, and `view_name` on other
-  event types, take `=` / `IN`.
+- `LIKE` works on `view_name` for `view` rules only; `view_name` on other event types
+  takes `=` / `IN`.
 - A measured duration is in **nanoseconds** — `fields: [{ "field": "lcp", "type": "float",
   "is_attribute": false }]` with `value_operation: "p75"` and a threshold of `2500000000`.
 

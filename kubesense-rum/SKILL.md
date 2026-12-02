@@ -199,12 +199,11 @@ Quote values that contain a space or a colon. Exclude with `-field:value` or
    group-by or list column. To aggregate a duration, use the base field (`p75` of `lcp`);
    the result is nanoseconds.
 5. **Group-by is `no` for free-search ids and text** (`session_id`, `view_id`,
-   `trace_id`, …). Group by a low-cardinality field instead. Five are groupable and return
+   `trace_id`, …). Group by a low-cardinality field instead. Three are groupable and return
    the top N groups (the page size): `error_message` (grouped by its first 200
-   characters), `fingerprint`, `issue_id`, and `view_url` / `resource_url` (grouped by the
-   path, without query string or fragment). Filters still read the full value, so a URL
-   group label is a path, and `view_url:"<path>"` matches only URLs that have no query
-   string.
+   characters), `issue_id`, and `resource_url` (grouped by the path, without query string
+   or fragment). Filters still read the full value, so a URL group label is a path, and
+   `resource_url:"<path>"` matches only URLs that have no query string.
 6. **`feature_flag.<key>`** filters on every event type. It groups or measures only on
    `rum_view` and `rum_error`, where the flag value is stored on the row. On the other
    four it is stored per session, so a group-by there is refused. Keys are

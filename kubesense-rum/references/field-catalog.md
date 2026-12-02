@@ -10,8 +10,8 @@ The fields each RUM event type accepts in `query`, `group_by_fields`, `fields` a
 - **LIKE**: `yes` means `LIKE` / `ILIKE` (wildcards and `~`) are accepted. `no` marks ids and
   other exact-match columns, so use `=` or `IN`. `-` means not a string.
 - **Group**: `yes` means the field can be a `group_by_fields` entry. Array fields,
-  free-search ids and text (except `error_message`, `fingerprint`, `issue_id`, `view_url`
-  and `resource_url`, which group on a trimmed value), raw nanosecond durations and `_ms` / `_s` fields are `no`.
+  free-search ids and text (except `error_message`, `issue_id` and `resource_url`,
+  which group on a trimmed value), raw nanosecond durations and `_ms` / `_s` fields are `no`.
 - **Platform**: `browser` or `mobile` means only that platform's SDK sends the field.
   Empty means every platform. Explorer queries do not enforce it: a field the
   application's SDK never sends is just empty.
@@ -26,12 +26,11 @@ The fields each RUM event type accepts in `query`, `group_by_fields`, `fields` a
 - Every field also accepts `feature_flag.<key>` and, with `is_attribute`, an `@key`
   attribute. See SKILL.md.
 
-## `rum_session` (53 fields, plus 2 `_ms` / `_s` fields)
+## `rum_session` (46 fields, plus 2 `_ms` / `_s` fields)
 
 | Field | Type | LIKE | Group | Platform | Storage | Notes |
 |---|---|---|---|---|---|---|
 | `env` | string | yes | yes |  |  |  |
-| `source` | string | yes | yes |  |  |  |
 | `version` | string | yes | yes |  |  |  |
 | `subtype` | string | yes | yes |  |  |  |
 | `application_id` | string | yes | yes |  |  |  |
@@ -49,8 +48,6 @@ The fields each RUM event type accepts in `query`, `group_by_fields`, `fields` a
 | `network_connectivity_status` | string | yes | yes |  |  |  |
 | `user_gender` | string | yes | yes |  |  |  |
 | `country` | string | yes | yes |  |  |  |
-| `scope_name` | string | yes | yes |  |  |  |
-| `scope_version` | string | yes | yes |  |  |  |
 | `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
@@ -69,10 +66,6 @@ The fields each RUM event type accepts in `query`, `group_by_fields`, `fields` a
 | `city` | string | yes | no |  | `cities` | list; filter only (`=` is membership) |
 | `network_connectivity` | string | yes | no |  | `network_connectivity_list` | list; filter only (`=` is membership) |
 | `ip` | string | no | no |  | `ip_list` | list; filter only (`=` is membership) |
-| `first_view_name` | string | yes | yes |  |  |  |
-| `last_view_name` | string | yes | yes |  |  |  |
-| `session_referrer` | string | yes | no | browser |  | free search |
-| `sampled_for_replay` | boolean | - | yes |  |  |  |
 | `time_spent` | number | - | no |  |  | nanoseconds; use `time_spent_ms` / `_s` to filter |
 | `view_count` | number | - | yes |  |  |  |
 | `action_count` | number | - | yes |  |  |  |
@@ -88,12 +81,11 @@ Duration variants: `<name>_ms` and `<name>_s` (number; filter-only, never aggreg
 
 Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`.
 
-## `rum_view` (86 fields, plus 32 `_ms` / `_s` fields)
+## `rum_view` (74 fields, plus 32 `_ms` / `_s` fields)
 
 | Field | Type | LIKE | Group | Platform | Storage | Notes |
 |---|---|---|---|---|---|---|
 | `env` | string | yes | yes |  |  |  |
-| `source` | string | yes | yes |  |  |  |
 | `version` | string | yes | yes |  |  |  |
 | `subtype` | string | yes | yes |  |  |  |
 | `application_id` | string | yes | yes |  |  |  |
@@ -111,8 +103,6 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`.
 | `network_connectivity_status` | string | yes | yes |  |  |  |
 | `user_gender` | string | yes | yes |  |  |  |
 | `country` | string | yes | yes |  |  |  |
-| `scope_name` | string | yes | yes |  |  |  |
-| `scope_version` | string | yes | yes |  |  |  |
 | `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
@@ -131,20 +121,11 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`.
 | `network_effective_type` | string | yes | yes | browser |  |  |
 | `state` | string | yes | yes |  |  |  |
 | `city` | string | yes | yes |  |  |  |
-| `geo_source` | string | yes | yes |  |  |  |
 | `cellular` | string | no | yes | mobile |  |  |
 | `ip` | string | no | no |  |  | list; filter only (`=` is membership) |
 | `view_id` | string | no | no |  |  | free search |
-| `view_url` | string | yes | yes |  |  | free search; group label is the path without query string |
 | `view_name` | string | yes | yes |  |  |  |
 | `loading_type` | string | yes | yes |  |  |  |
-| `lcp_target_selector` | string | no | no | browser |  | free search |
-| `fi_target_selector` | string | no | no | browser |  | free search |
-| `inp_target_selector` | string | no | no | browser |  | free search |
-| `cls_target_selector` | string | no | no | browser |  | free search |
-| `view_referrer` | string | yes | no | browser |  | free search |
-| `sampled_for_replay` | boolean | - | yes |  |  |  |
-| `view_is_active` | boolean | - | yes |  |  |  |
 | `slow_rendered` | boolean | - | yes | mobile |  |  |
 | `view_time_spent` | number | - | no |  |  | nanoseconds; use `view_time_spent_ms` / `_s` to filter |
 | `network_settled_time` | number | - | no | mobile |  | nanoseconds; use `network_settled_time_ms` / `_s` to filter |
@@ -183,12 +164,11 @@ Duration variants: `<name>_ms` and `<name>_s` (number; filter-only, never aggreg
 
 Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longitude`, `latitude`, `display`.
 
-## `rum_action` (58 fields, plus 2 `_ms` / `_s` fields)
+## `rum_action` (51 fields, plus 2 `_ms` / `_s` fields)
 
 | Field | Type | LIKE | Group | Platform | Storage | Notes |
 |---|---|---|---|---|---|---|
 | `env` | string | yes | yes |  |  |  |
-| `source` | string | yes | yes |  |  |  |
 | `version` | string | yes | yes |  |  |  |
 | `subtype` | string | yes | yes |  |  |  |
 | `application_id` | string | yes | yes |  |  |  |
@@ -206,8 +186,6 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `network_connectivity_status` | string | yes | yes |  |  |  |
 | `user_gender` | string | yes | yes |  |  |  |
 | `country` | string | yes | yes |  |  |  |
-| `scope_name` | string | yes | yes |  |  |  |
-| `scope_version` | string | yes | yes |  |  |  |
 | `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
@@ -226,19 +204,15 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `network_effective_type` | string | yes | yes | browser |  |  |
 | `state` | string | yes | yes |  |  |  |
 | `city` | string | yes | yes |  |  |  |
-| `geo_source` | string | yes | yes |  |  |  |
 | `cellular` | string | no | yes | mobile |  |  |
 | `ip` | string | no | yes |  |  |  |
 | `view_id` | string | no | no |  |  | free search |
-| `view_url` | string | yes | yes |  |  | free search; group label is the path without query string |
 | `view_name` | string | yes | yes |  |  |  |
 | `action_type` | string | yes | yes |  |  |  |
 | `action_name` | string | yes | yes |  |  |  |
 | `action_target` | string | yes | yes |  |  |  |
 | `frustration_type` | string | yes | yes |  |  |  |
-| `action_name_source` | string | yes | yes |  |  |  |
 | `action_id` | string | no | no |  |  | free search |
-| `action_target_selector` | string | no | no | browser |  | free search |
 | `view_in_foreground` | boolean | - | yes | mobile |  |  |
 | `loading_time` | number | - | no |  |  | nanoseconds; use `loading_time_ms` / `_s` to filter |
 | `error_count` | number | - | yes |  |  |  |
@@ -250,12 +224,11 @@ Duration variants: `<name>_ms` and `<name>_s` (number; filter-only, never aggreg
 
 Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longitude`, `latitude`.
 
-## `rum_error` (70 fields, plus 4 `_ms` / `_s` fields)
+## `rum_error` (62 fields, plus 4 `_ms` / `_s` fields)
 
 | Field | Type | LIKE | Group | Platform | Storage | Notes |
 |---|---|---|---|---|---|---|
 | `env` | string | yes | yes |  |  |  |
-| `source` | string | yes | yes |  |  |  |
 | `version` | string | yes | yes |  |  |  |
 | `subtype` | string | yes | yes |  |  |  |
 | `application_id` | string | yes | yes |  |  |  |
@@ -273,8 +246,6 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `network_connectivity_status` | string | yes | yes |  |  |  |
 | `user_gender` | string | yes | yes |  |  |  |
 | `country` | string | yes | yes |  |  |  |
-| `scope_name` | string | yes | yes |  |  |  |
-| `scope_version` | string | yes | yes |  |  |  |
 | `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
@@ -293,11 +264,9 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `network_effective_type` | string | yes | yes | browser |  |  |
 | `state` | string | yes | yes |  |  |  |
 | `city` | string | yes | yes |  |  |  |
-| `geo_source` | string | yes | yes |  |  |  |
 | `cellular` | string | no | yes | mobile |  |  |
 | `ip` | string | no | yes |  |  |  |
 | `view_id` | string | no | no |  |  | free search |
-| `view_url` | string | yes | yes |  |  | free search; group label is the path without query string |
 | `view_name` | string | yes | yes |  |  |  |
 | `action_id` | string | no | no |  | `actions_id` | list; filter only (`=` is membership); free search |
 | `resource_method` | string | yes | yes |  |  |  |
@@ -312,29 +281,25 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `error_type` | string | yes | yes |  |  |  |
 | `error_category` | string | yes | yes |  |  |  |
 | `error_source` | string | yes | yes |  |  |  |
-| `source_type` | string | yes | yes |  |  |  |
 | `status` | string | yes | yes |  |  |  |
 | `error_id` | string | no | no |  |  | free search |
 | `error_message` | string | yes | yes |  |  | free search; group label is the first 200 characters |
-| `fingerprint` | string | no | yes |  |  | free search; groupable |
 | `handling` | string | no | yes |  |  |  |
 | `is_crash` | boolean | - | yes | mobile |  |  |
 | `issue_id` | string | no | yes |  |  | free search; groupable |
 | `severity` | string | no | yes |  | `is_crash` | values: `crash` `error` |
 | `view_in_foreground` | boolean | - | yes | mobile |  |  |
-| `was_truncated` | boolean | - | yes |  |  |  |
 | `time_since_app_start` | number | - | no | mobile |  | nanoseconds; use `time_since_app_start_ms` / `_s` to filter |
 
 Duration variants: `<name>_ms` and `<name>_s` (number; filter-only, never aggregated or grouped) for `duration`, `time_since_app_start`.
 
 Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longitude`, `latitude`, `error_stack`, `handling_stack`, `threads`.
 
-## `rum_resource` (80 fields, plus 30 `_ms` / `_s` fields)
+## `rum_resource` (74 fields, plus 30 `_ms` / `_s` fields)
 
 | Field | Type | LIKE | Group | Platform | Storage | Notes |
 |---|---|---|---|---|---|---|
 | `env` | string | yes | yes |  |  |  |
-| `source` | string | yes | yes |  |  |  |
 | `version` | string | yes | yes |  |  |  |
 | `subtype` | string | yes | yes |  |  |  |
 | `application_id` | string | yes | yes |  |  |  |
@@ -352,8 +317,6 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `network_connectivity_status` | string | yes | yes |  |  |  |
 | `user_gender` | string | yes | yes |  |  |  |
 | `country` | string | yes | yes |  |  |  |
-| `scope_name` | string | yes | yes |  |  |  |
-| `scope_version` | string | yes | yes |  |  |  |
 | `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
@@ -372,11 +335,9 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `network_effective_type` | string | yes | yes | browser |  |  |
 | `state` | string | yes | yes |  |  |  |
 | `city` | string | yes | yes |  |  |  |
-| `geo_source` | string | yes | yes |  |  |  |
 | `cellular` | string | no | yes | mobile |  |  |
 | `ip` | string | no | yes |  |  |  |
 | `view_id` | string | no | no |  |  | free search |
-| `view_url` | string | yes | yes |  |  | free search; group label is the path without query string |
 | `view_name` | string | yes | yes |  |  |  |
 | `action_id` | string | no | no |  | `actions_id` | list; filter only (`=` is membership); free search |
 | `resource_method` | string | yes | yes |  |  |  |
@@ -390,7 +351,6 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `duration` | number | - | no |  |  | nanoseconds; use `duration_ms` / `_s` to filter |
 | `resource_type` | string | yes | yes |  |  |  |
 | `render_blocking_status` | string | yes | yes | browser |  |  |
-| `delivery_type` | string | yes | yes | browser |  |  |
 | `resource_id` | string | no | no |  |  | free search |
 | `trace_id` | string | no | no |  |  | free search |
 | `span_id` | string | no | no |  |  | free search |
@@ -418,12 +378,11 @@ Duration variants: `<name>_ms` and `<name>_s` (number; filter-only, never aggreg
 
 Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longitude`, `latitude`, `graphql`.
 
-## `rum_long_task` (54 fields, plus 8 `_ms` / `_s` fields)
+## `rum_long_task` (49 fields, plus 8 `_ms` / `_s` fields)
 
 | Field | Type | LIKE | Group | Platform | Storage | Notes |
 |---|---|---|---|---|---|---|
 | `env` | string | yes | yes |  |  |  |
-| `source` | string | yes | yes |  |  |  |
 | `version` | string | yes | yes |  |  |  |
 | `subtype` | string | yes | yes |  |  |  |
 | `application_id` | string | yes | yes |  |  |  |
@@ -441,8 +400,6 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `network_connectivity_status` | string | yes | yes |  |  |  |
 | `user_gender` | string | yes | yes |  |  |  |
 | `country` | string | yes | yes |  |  |  |
-| `scope_name` | string | yes | yes |  |  |  |
-| `scope_version` | string | yes | yes |  |  |  |
 | `build_version` | string | no | yes | mobile |  |  |
 | `device_name` | string | yes | yes |  |  |  |
 | `user_id` | string | no | yes |  |  |  |
@@ -461,11 +418,9 @@ Not filterable or groupable: `start_timestamp`, `end_timestamp`, `tags`, `longit
 | `network_effective_type` | string | yes | yes | browser |  |  |
 | `state` | string | yes | yes |  |  |  |
 | `city` | string | yes | yes |  |  |  |
-| `geo_source` | string | yes | yes |  |  |  |
 | `cellular` | string | no | yes | mobile |  |  |
 | `ip` | string | no | yes |  |  |  |
 | `view_id` | string | no | no |  |  | free search |
-| `view_url` | string | yes | yes |  |  | free search; group label is the path without query string |
 | `view_name` | string | yes | yes |  |  |  |
 | `action_id` | string | no | no |  | `actions_id` | list; filter only (`=` is membership); free search |
 | `duration` | number | - | no |  |  | nanoseconds; use `duration_ms` / `_s` to filter |
