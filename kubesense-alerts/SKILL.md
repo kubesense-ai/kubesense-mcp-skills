@@ -1,11 +1,11 @@
 ---
 name: kubesense-alerts
-description: Use when the user asks which KubeSense alerts are firing, why an alert fired or paged nobody, wants an alert rule created, edited or resolved ("alert me when…"), needs alert import JSON built or validated, wants a Datadog monitor converted, wants to alert on RUM (frontend errors, Web Vitals) or synthetic checks, or is setting up a maintenance window.
+description: Use when the user asks which KubeSense alerts are firing, why an alert fired or paged nobody, wants an alert rule created, edited or resolved ("alert me when…"), needs alert import JSON built or validated, wants a Datadog monitor converted, wants to alert on RUM (frontend errors, Web Vitals), synthetic checks or KubeSense query usage (who queries how much or how slowly), or is setting up a maintenance window.
 metadata:
   version: "3.0.0"
   author: kubesense
   repository: https://github.com/kubesense-ai/kubesense-mcp-skills
-  tags: kubesense,alerts,alerting,monitors,thresholds,datadog-migration,promql,notification-channels,composite-conditions,rum,synthetics
+  tags: kubesense,alerts,alerting,monitors,thresholds,datadog-migration,promql,notification-channels,composite-conditions,rum,synthetics,query-usage,tco
 ---
 
 # KubeSense Alerts
@@ -35,6 +35,7 @@ Two distinct jobs, don't confuse them:
 | you hand-built rule JSON and want it checked | `validate-alert-json` before handing it over |
 | "alert on page load time / frontend errors / crashes" (RUM) | a RUM rule — `create-alert` with a `rum_*` signal, or import JSON. See [RUM Rules](#rum-rules) |
 | "alert when a synthetic check fails / is slow" | one monitor: its own managed rule already does it. Across monitors, locations or a team: a metrics rule over `kubesense_synthetics_*`. See [Synthetics Rules](#synthetics-rules) |
+| "alert when someone runs too many / too slow / too expensive queries" | a metrics rule over `kubesense_query_*`. See [Query Usage Rules](#query-usage-rules) |
 | "error budget", "burn rate", "are we meeting 99.9%" | [kubesense-slo](../kubesense-slo/SKILL.md) — burn-rate rules are generated from an SLO's `alert_types`, not hand-written |
 
 ## Reading Alerts
@@ -687,6 +688,49 @@ count(max by (monitor_id) (kubesense_synthetics_monitor_status{label_team="payme
 Use `no_data_state: "normal"` on the counter rules — a window with no failures has no
 `status="failure"` series at all. Per-run detail (HTTP status code, run attributes, error
 text, other monitor labels) is not in these series and cannot be alerted on.
+
+## Query Usage Rules
+
+The queries KubeSense itself runs against ClickHouse — the numbers on the TCO pages — are
+published to the metrics store as per-minute series, so an ordinary **metrics** rule can
+watch who queries how much, how slowly, and how much data they read.
+
+| Series | What it is |
+|---|---|
+| `kubesense_query_count` | queries in the minute |
+| `kubesense_query_failed_count` | of those, the ones that failed |
+| `kubesense_query_duration_ms_sum` / `_max` | total and longest query time in the minute, ms |
+| `kubesense_query_duration_ms_bucket` | histogram of query time, `le` in ms (100 … 60000, `+Inf` = the count) |
+| `kubesense_query_read_bytes` / `_read_rows` | data the minute's queries read |
+
+Labels: `email`, `role`, `module` (`logs`, `traces`, `alerts`, …), `origin` (`ui`, `api`,
+`mcp`, or the rule-engine's `alert` / `slo` / `workflow`) and `feature` (the page or MCP tool;
+the rule name for an alert's queries). A label with no value is left out — the rule-engine's
+own queries carry no `email`.
+
+**Each sample is that minute's total, not a counter.** Sum windows with `sum_over_time`;
+never `rate()` or `increase()` them.
+
+```promql
+# More than 500 queries in an hour by one user (threshold: > 500)
+sum by (email) (sum_over_time(kubesense_query_count[1h]))
+
+# p95 query time per user over 15 minutes, in ms (threshold: > 5000)
+histogram_quantile(0.95, sum by (le, email) (sum_over_time(kubesense_query_duration_ms_bucket[15m])))
+
+# GB read through the API or MCP in an hour (threshold: > 500)
+sum by (email) (sum_over_time(kubesense_query_read_bytes{origin=~"api|mcp"}[1h])) / 1e9
+
+# Failed queries per module (threshold: > 20)
+sum by (module) (sum_over_time(kubesense_query_failed_count[15m]))
+```
+
+Samples land a harvest interval (5 minutes by default) plus a minute behind real time, so
+keep windows at 15m or more and the evaluation interval at 5m or more. A minute with no
+queries has no sample — use `no_data_state: "normal"`. The series exist only where TCO
+is enabled with a metrics store (`TCO_PUBLISH_METRICS=false` turns them off), and only from
+the API release that added them; check with `get-available-metrics` (`kubesense_query`).
+`kubesense_tco_publish_cursor` is bookkeeping — never alert on it.
 
 ## Text and Pattern Filters
 
