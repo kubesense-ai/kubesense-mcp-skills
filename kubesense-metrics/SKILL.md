@@ -2,7 +2,7 @@
 name: kubesense-metrics
 description: Use when the user asks KubeSense about CPU, memory, disk, network, GPU, JVM, saturation or capacity of pods, nodes or cloud resources (AWS, GCP, Azure, MongoDB Atlas, Confluent, Kong), writes or debugs a PromQL/MetricsQL query, gets an empty metrics result, or asks which cloud accounts are connected.
 metadata:
-  version: "2.2.1"
+  version: "2.3.0"
   author: kubesense
   repository: https://github.com/kubesense-ai/kubesense-mcp-skills
   tags: kubesense,metrics,promql,metricsql,prometheus,kube-state-metrics,cadvisor,node-exporter,gpu,jvm,interval-macros,cloud,aws,gcp,azure,cloudwatch,mongodb-atlas,confluent,kong
@@ -265,6 +265,11 @@ MongoDB Atlas, Confluent Cloud and Kong resource metrics, read
 check results arrive as `kubesense_synthetics_*` series (run counts, run and phase
 durations, monitor status) — listed with their labels in
 [kubesense-alerts → Synthetics Rules](../kubesense-alerts/SKILL.md#synthetics-rules).
+KubeSense's own query usage arrives as `kubesense_query_*` series (per-minute query counts,
+failures, duration histogram in ms, bytes and rows read, labelled `email`, `role`, `module`,
+`origin`, `feature`). Each sample is one minute's total, so sum windows with
+`sum_over_time` — never `rate()`. Listed in
+[kubesense-alerts → Query Usage Rules](../kubesense-alerts/SKILL.md#query-usage-rules).
 
 Treat the catalog as *what to expect*, not a substitute for discovery: which families
 are present depends on the cluster's collectors, and application metrics are entirely
