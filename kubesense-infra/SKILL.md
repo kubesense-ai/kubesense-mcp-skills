@@ -62,7 +62,7 @@ Every tool defaults to **the last 1 hour** and **all accessible clusters**. Pass
 | `list-pods` | `name`, `namespace`, `cluster`, `status`, `node`, `workload` | `namespace:production status:Running -node:node-1` |
 | `list-nodes` | `name`, `cluster`, `status` (`Ready` or `"Not Ready"`) | `cluster:prod status:"Not Ready"` |
 | `list-workloads` | `kind`, `namespace`, `source`, `workload` | `namespace:payments kind:(Deployment OR StatefulSet)` |
-| `list-issues` | `cluster`, `perspective_namespace`, `perspective_workload`, `protocol_type`, `return_code`, `source` | `perspective_namespace:payments return_code:(500 OR 503)` |
+| `list-issues` | `cluster`, `perspective_namespace`, `perspective_workload`, `protocol_type`, `status_code`, `source` | `perspective_namespace:payments status_code:(500 OR 503)` |
 
 On these lists, `field:value`, `field:(a OR b)` and `-field:value` work. Wildcards,
 comparisons, `@attributes` and an OR across two different fields are refused. A field named
