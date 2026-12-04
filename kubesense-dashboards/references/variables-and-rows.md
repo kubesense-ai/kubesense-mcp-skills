@@ -140,7 +140,7 @@ A `rum` variable lists the top 50 values of one RUM field over the dashboard tim
 }
 ```
 
-- `rumApplicationType` (`browser` or `mobile`) is required beside it, and `fieldMeta.field` must exist on that platform. A variable saved without it reads as `browser`; a new one without it is refused.
+- `rumApplicationType` (`browser` or `mobile`) is required beside it (rule in [kubesense-rum](../../kubesense-rum/SKILL.md)), and `fieldMeta.field` must exist on that platform.
 - `rumEventType` is required. Without it, or with any other value, the variable fails
   validation and the whole `variables` array is dropped.
 - `fieldMeta.field` must be a filterable, non-numeric field of that event type: `get-fields`

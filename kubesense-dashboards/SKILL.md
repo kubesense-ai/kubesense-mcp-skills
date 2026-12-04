@@ -398,7 +398,8 @@ argument of `search-logs` and `analyze-logs`
 The server compiles `kql` against the signal's field catalog, with the dashboard's
 variables bound, and saves `filterMode: "KQL"`, `filters.kql` (an array holding the one
 text). A text that does not compile is refused and nothing is saved. A term that names
-a variable the dashboard does not have is not refused: the panel runs without it. A rum query also needs `rumEventType` and `rumApplicationType`. `field:*` means "has a value" and
+a variable the dashboard does not have is not refused: the panel runs without it.
+`field:*` means "has a value" and
 `-field:*` "has no value", on a column as well as an attribute.
 
 Basic chips (`filterMode: "MFD"`, `filters: {"<field>": [...]}`) and Advanced text
@@ -453,9 +454,8 @@ The event type picks the table, so it is a second field, `rumEventType`:
 `session` | `view` | `action` | `error` | `resource` | `long_task`. Same shape as a logs
 query (so `columnFields` is required), with these differences:
 
-- `rumApplicationType` is required: `browser` or `mobile`. It scopes rows to the apps of
-  that type and fields to that platform. A `rum` query without it is refused on save and on
-  import; a stored panel saved before the field existed reads as `browser`.
+- `rumApplicationType` is required (`browser` or `mobile`); see the rule in
+  [kubesense-rum](../kubesense-rum/SKILL.md).
 - `rumEventType` is required. A `rum` query without it fails validation and is refused on
   save. The webapp repairs a missing one to `view`, silently changing the table.
 - **The stored form differs from the MCP form.** `analyze-telemetry` takes the event type

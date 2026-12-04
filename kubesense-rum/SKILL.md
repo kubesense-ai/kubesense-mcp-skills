@@ -87,10 +87,16 @@ off at the page limit.
 Call `get-fields` with the same `signal` first. `query` and `required_fields` take catalog
 labels, `@key` for an attribute and `feature_flag.<key>` for a flag (views and errors only).
 `from_time`, `to_time` and `signal` are required. There is no `clusters` argument; passing
-one is refused. `application_type` (`browser` or `mobile`) is also required, here and on every
-`analyze-telemetry` rum sub-query and `create-alert` rum rule; omitting it or sending
-`desktop` is refused. It limits rows to the apps of that type and fields to that platform's
-catalog, and a type with no apps returns no rows. Scope to an app with `application_id:<id>` or `env:production`.
+one is refused.
+
+**Application type (the canonical rule).** Every RUM query names the application type,
+`browser` or `mobile`. On the MCP tools the argument is `application_type`: `search-rum`,
+every `analyze-telemetry` rum sub-query and a `create-alert` rum rule. Omitting it or
+sending `desktop` is refused. In stored JSON (dashboard panel queries, dashboard RUM
+variables, alert rules) it is `rumApplicationType`: a stored document without it reads as
+`browser`, but create, import and validate refuse a new one without it. It limits rows to
+the apps of that type, and a type with no apps returns no rows rather than an error. Fields
+are enforced per platform too (rule 10). Scope to an app with `application_id:<id>` or `env:production`.
 
 **The slowest failed requests in the last hour, 20 per page**
 
@@ -219,9 +225,10 @@ Quote values that contain a space or a colon. Exclude with `-field:value` or
 8. **`severity`** on `rum_error` is `crash` or `error`, lowercase. It is the label for
    `is_crash`; type `severity`, not `is_crash` as a string.
 9. **Boolean fields** (`session_is_active`, `slow_rendered`) take `true` or `false`.
-10. **Platform-specific fields are not enforced.** `lcp` is browser-only and
-    `battery_level` is mobile-only. Filtering on one for the wrong application type matches
-    nothing and raises no error.
+10. **Platform-specific fields are enforced.** `lcp` is browser-only and
+    `battery_level` is mobile-only. A field only the other platform sends is refused at
+    query time (`analyze-telemetry`, `search-rum`, `create-alert`, field values), so check
+    the field against the query's `application_type`.
 11. **`value_operation`** is `row_count`, `unique_count`, `avg`, `sum`, `min`, `max`,
     `p50`, `p75`, `p90`, `p95` or `p99`. `row_count` takes no field. Everything else takes
     exactly one `fields` entry. The numeric operations need a number field or an

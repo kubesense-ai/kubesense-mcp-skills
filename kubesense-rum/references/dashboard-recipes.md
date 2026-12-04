@@ -1,8 +1,8 @@
 # RUM Dashboard Recipes
 
 Panel fragments for the questions RUM dashboards usually ask. Every query is a stored
-panel query: `selectedMode: "rum"` plus `rumEventType` and `rumApplicationType` (`browser` or `mobile`, required), with the filter as KQL in the
-query's `kql` field (`crash_count>0`, `lcp_ms>0 lcp_ms<=2500`); `create-dashboard` and
+panel query: `selectedMode: "rum"` plus `rumEventType` and a required `rumApplicationType`
+(see [kubesense-rum](../SKILL.md)), with the filter as KQL in the query's `kql` field (`crash_count>0`, `lcp_ms>0 lcp_ms<=2500`); `create-dashboard` and
 `update-dashboard` save it as `filterMode: "KQL"`. The KQL columns below hold each filter. See
 [RUM query](../../kubesense-dashboards/SKILL.md#rum-query) for the shape and
 [field-catalog.md](./field-catalog.md) for the fields; check a field with `get-fields`

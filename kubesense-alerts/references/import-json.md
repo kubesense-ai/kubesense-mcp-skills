@@ -244,7 +244,7 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
 }
 ```
 
-- `rumApplicationType` is `browser` | `mobile` and is required; import refuses a rule without it. It scopes rows to apps of that type and fields to that platform. A stored rule without it evaluates as `browser`.
+- `rumApplicationType` is `browser` | `mobile` and is required (rule in [kubesense-rum](../../kubesense-rum/SKILL.md)); import refuses a rule without it.
 - `rumEventType` is `session` | `view` | `action` | `error` | `resource` | `long_task`; the
   fields of the measure, `groupBy` and filter must exist on it.
 - **The filter is `unified_filter`**, in RUM catalog names. Set `label` on the query: import
