@@ -583,6 +583,7 @@ nanoseconds — it never converts.
 ## RUM Rules
 
 A rule can count or measure one RUM event type: `selectedMode: "rum"` plus `rumEventType`
+and `rumApplicationType` (`browser` or `mobile`, required on create, import and update; a stored rule without it evaluates as `browser`)
 (`session`, `view`, `action`, `error`, `resource` or `long_task`). The engine evaluates it
 with the RUM explorer's own field and filter code, so a rule reads exactly what a RUM chart
 with the same query shows.
@@ -594,6 +595,7 @@ that signal first: each event type has its own fields.
 ```json
 {
   "signal": "rum_view",
+  "application_type": "browser",
   "name": "Checkout LCP p75 high",
   "query": "app_name:shop view_name:\"/checkout\"",
   "value_operation": "p75",

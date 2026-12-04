@@ -27,7 +27,7 @@ required — omit `variables`, `subGrids`, and `subGridLayout` entirely and they
 | `custom` | `options: string[]` with ≥ 1 entry |
 | `logs` / `traces` | `fieldMeta: {field, type, is_attribute}` — all three; optional `kql` (KQL scoping which rows the values come from; saved as `filterMode: "KQL"`). Basic chips and Advanced text are refused |
 | `metrics` | `metric` (non-empty) **and** `fieldMeta`; **no `filterMode`** |
-| `rum` | `rumEventType` (`session`\|`view`\|`action`\|`error`\|`resource`\|`long_task`) **and** `fieldMeta`; optional `kql` |
+| `rum` | `rumApplicationType` (`browser`\|`mobile`), `rumEventType` (`session`\|`view`\|`action`\|`error`\|`resource`\|`long_task`) **and** `fieldMeta`; optional `kql` |
 
 `fieldMeta.type` and `fieldMeta.is_attribute` have no defaults — both must be present.
 
@@ -131,6 +131,7 @@ A `rum` variable lists the top 50 values of one RUM field over the dashboard tim
   "meta": {
     "variableType": "rum",
     "rumEventType": "view",
+    "rumApplicationType": "browser",
     "fieldMeta": { "field": "application_id", "type": "string", "is_attribute": false },
     "value": [],
     "selectType": "multiple",
@@ -139,6 +140,7 @@ A `rum` variable lists the top 50 values of one RUM field over the dashboard tim
 }
 ```
 
+- `rumApplicationType` (`browser` or `mobile`) is required beside it, and `fieldMeta.field` must exist on that platform. A variable saved without it reads as `browser`; a new one without it is refused.
 - `rumEventType` is required. Without it, or with any other value, the variable fails
   validation and the whole `variables` array is dropped.
 - `fieldMeta.field` must be a filterable, non-numeric field of that event type: `get-fields`
