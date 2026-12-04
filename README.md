@@ -159,7 +159,8 @@ rejects storage names at every input slot rather than silently returning nothing
 Run `get-fields` with `signal: "logs"` or `"traces"` to get the authoritative list for your window — attribute
 keys are window-scoped and differ between deployments.
 
-RUM has six event types (`rum_session` … `rum_long_task`), each with its own field set; see
+RUM has six event types (`rum_session` … `rum_long_task`), each with its own field set, and every
+RUM query names an application type (`browser` or `mobile`); see
 [kubesense-rum](./kubesense-rum/SKILL.md).
 
 The **alert engine accepts a different set** from the query engine. See

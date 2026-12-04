@@ -109,13 +109,13 @@ output. Use `get-fields`.
 |---|---|
 | `search-logs` | Raw log rows (default 10), each with `timestamp`, `body`, `type`, `service`, `namespace`, `domain`, `instance`, `container` unless `required_fields` says otherwise (`uid` only when listed) |
 | `search-traces` | Raw span rows (default 10) |
-| `search-rum` | Raw RUM rows for one `rum_<type>` signal (default 10, max 200), paged with `next_cursor` |
+| `search-rum` | Raw RUM rows for one `rum_<type>` signal and one `application_type` (default 10, max 200), paged with `next_cursor` |
 | `search-llm-traces` | Raw LLM traces (`level: "trace"`, default) or spans (`level: "span"`), KQL `query`, paged with `next_cursor`. See [kubesense-llm](../kubesense-llm/SKILL.md) |
 | `analyze-logs` | Aggregated log series |
 | `analyze-traces` | Aggregated span series |
 | `analyze-llm-traces` | Tokens, cost and latency of LLM spans (counts, sums, averages, percentiles, error rate), grouped by model, user, session and more. See [kubesense-llm](../kubesense-llm/SKILL.md) |
 | `analyze-metrics` | PromQL result |
-| `analyze-telemetry` | Multiple queries + formulas in one call; sub-queries may be logs, traces, metrics, events or RUM (`selectedMode: rum_<type>`) |
+| `analyze-telemetry` | Multiple queries + formulas in one call; sub-queries may be logs, traces, metrics, events or RUM (`selectedMode: rum_<type>` plus `application_type`) |
 | `get-distributed-trace` | Full span tree for one `trace_id` |
 | `get-service-map` | Service-to-service dependency graph (callers, callees, blast radius), as a `## call tree` plus nodes and edges TSV; optionally with Kafka producer/consumer topology. Optional KQL `query` over `namespace`, `workload`, `protocol_type`, `source` and `status` (the connection status, `ok`/`error`), e.g. `namespace:payments status:error` |
 | `execute-sql` | Rows from a raw ClickHouse SELECT over logs or traces |

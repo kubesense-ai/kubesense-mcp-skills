@@ -230,6 +230,7 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
   "label": "A", "variables": [], "visible": true, "filters": {}, "raw_filters": {},
   "selectedMeasurement": "count", "selectedMode": "rum",
   "rumEventType": "error",
+  "rumApplicationType": "browser",
   "value_operation": "row_count", "fields": [],
   "groupBy": [ { "field": "app_name", "type": "string", "is_attribute": false } ],
   "unified_filter": {
@@ -243,6 +244,7 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
 }
 ```
 
+- `rumApplicationType` is `browser` | `mobile` and is required (rule in [kubesense-rum](../../kubesense-rum/SKILL.md)); import refuses a rule without it.
 - `rumEventType` is `session` | `view` | `action` | `error` | `resource` | `long_task`; the
   fields of the measure, `groupBy` and filter must exist on it.
 - **The filter is `unified_filter`**, in RUM catalog names. Set `label` on the query: import
@@ -801,6 +803,7 @@ Either way the rule reads the **raw** logs table every evaluation — no rollup 
     { "label": "A", "variables": [], "visible": true, "filters": {}, "raw_filters": {},
       "selectedMeasurement": "count", "selectedMode": "rum",
       "rumEventType": "view",
+      "rumApplicationType": "browser",
       "value_operation": "p75",
       "fields": [ { "field": "lcp", "type": "float", "is_attribute": false } ],
       "groupBy": [ { "field": "app_name", "type": "string", "is_attribute": false } ],

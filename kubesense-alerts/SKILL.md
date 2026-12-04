@@ -171,6 +171,8 @@ monitors.
 - `signal`: `metrics` | `logs` | `traces`, or a RUM event type: `rum_session` | `rum_view` |
   `rum_action` | `rum_error` | `rum_resource` | `rum_long_task` — see
   [RUM Rules](#rum-rules).
+- `application_type`: `browser` | `mobile`, **required for `rum_*` signals** and refused if
+  missing (see [kubesense-rum](../kubesense-rum/SKILL.md)).
 - **metrics** → supply `promql`. **logs/traces/RUM** → `query` (KQL, as in search-logs, or search-rum for RUM) +
   `value_operation`, plus `fields` for anything other than `row_count`.
 - `value_operation` here is narrower than the query tools: `row_count`, `unique_count`,
@@ -583,7 +585,10 @@ nanoseconds — it never converts.
 ## RUM Rules
 
 A rule can count or measure one RUM event type: `selectedMode: "rum"` plus `rumEventType`
-(`session`, `view`, `action`, `error`, `resource` or `long_task`). The engine evaluates it
+(`session`, `view`, `action`, `error`, `resource` or `long_task`) and an application type
+(`browser` or `mobile`). `create-alert` takes the wire name `application_type`; stored and
+import JSON uses `rumApplicationType`. The rules for it are in
+[kubesense-rum](../kubesense-rum/SKILL.md). The engine evaluates it
 with the RUM explorer's own field and filter code, so a rule reads exactly what a RUM chart
 with the same query shows.
 
@@ -594,6 +599,7 @@ that signal first: each event type has its own fields.
 ```json
 {
   "signal": "rum_view",
+  "application_type": "browser",
   "name": "Checkout LCP p75 high",
   "query": "app_name:shop view_name:\"/checkout\"",
   "value_operation": "p75",

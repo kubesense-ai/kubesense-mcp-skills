@@ -1,13 +1,13 @@
 # RUM Dashboard Recipes
 
 Panel fragments for the questions RUM dashboards usually ask. Every query is a stored
-panel query: `selectedMode: "rum"` plus `rumEventType`, with the filter as KQL in the
-query's `kql` field (`crash_count>0`, `lcp_ms>0 lcp_ms<=2500`); `create-dashboard` and
+panel query: `selectedMode: "rum"` plus `rumEventType` and a required `rumApplicationType`
+(see [kubesense-rum](../SKILL.md)), with the filter as KQL in the query's `kql` field (`crash_count>0`, `lcp_ms>0 lcp_ms<=2500`); `create-dashboard` and
 `update-dashboard` save it as `filterMode: "KQL"`. The KQL columns below hold each filter. See
 [RUM query](../../kubesense-dashboards/SKILL.md#rum-query) for the shape and
 [field-catalog.md](./field-catalog.md) for the fields; check a field with `get-fields`
 before you use it. Test a recipe with `analyze-telemetry` (`selectedMode: "rum_view"`
-there) before you save it.
+and `application_type` there) before you save it.
 
 Fragments below show only the fields that matter. Add `label` and `columnFields: []` to each query; a formula query is
 `{"selectedMode": "formula", "label": "C", "expression": "..."}` and comes after the queries
@@ -43,7 +43,7 @@ its cap shows no value.
 
 ```json
 {
-  "selectedMode": "rum", "rumEventType": "session",
+  "selectedMode": "rum", "rumEventType": "session", "rumApplicationType": "browser",
   "kql": "env:production",
   "aggregation": { "function": "unique_count",
     "fields": [ { "field": "user_id", "type": "string", "is_attribute": false } ] }
@@ -56,7 +56,7 @@ views only:
 
 ```json
 {
-  "selectedMode": "rum", "rumEventType": "view",
+  "selectedMode": "rum", "rumEventType": "view", "rumApplicationType": "browser",
   "aggregation": { "function": "p75",
     "fields": [ { "field": "lcp", "type": "float", "is_attribute": false } ] }
 }
@@ -157,7 +157,7 @@ Group a `row_count` panel (`table` or `topList`) by one of these `rum_error` fie
 
 ```json
 {
-  "selectedMode": "rum", "rumEventType": "error",
+  "selectedMode": "rum", "rumEventType": "error", "rumApplicationType": "browser",
   "kql": "severity:crash",
   "aggregation": { "function": "row_count" },
   "groupBy": [ { "field": "error_message", "type": "string", "is_attribute": false } ],
@@ -196,7 +196,7 @@ views and count the distinct sessions:
 
 ```json
 {
-  "selectedMode": "rum", "rumEventType": "view",
+  "selectedMode": "rum", "rumEventType": "view", "rumApplicationType": "browser",
   "aggregation": { "function": "unique_count",
     "fields": [ { "field": "session_id", "type": "string", "is_attribute": false } ] },
   "groupBy": [ { "field": "city", "type": "string", "is_attribute": false } ]
