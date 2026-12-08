@@ -13,8 +13,8 @@ The fields each RUM event type accepts in `query`, `group_by_fields`, `fields` a
   free-search ids and text (except `error_message`, `issue_id` and `resource_url`,
   which group on a trimmed value), raw nanosecond durations and `_ms` / `_s` fields are `no`.
 - **Platform**: `browser` or `mobile` means only that platform's SDK sends the field.
-  Empty means every platform. Explorer queries do not enforce it: a field the
-  application's SDK never sends is just empty.
+  Empty means every platform. It is enforced: a field only the other
+  platform sends is refused at query time, so match it to the query's `application_type`.
 - **boolean** fields take `true` or `false`.
 - **Storage** is shown only where it differs from the field name. Type the field name;
   a storage name that differs is rejected.

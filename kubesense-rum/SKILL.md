@@ -87,13 +87,23 @@ off at the page limit.
 Call `get-fields` with the same `signal` first. `query` and `required_fields` take catalog
 labels, `@key` for an attribute and `feature_flag.<key>` for a flag (views and errors only).
 `from_time`, `to_time` and `signal` are required. There is no `clusters` argument; passing
-one is refused. Scope to an app with `application_id:<id>` or `env:production`.
+one is refused.
+
+**Application type (the canonical rule).** Every RUM query names the application type,
+`browser` or `mobile`. On the MCP tools the argument is `application_type`: `search-rum`,
+every `analyze-telemetry` rum sub-query and a `create-alert` rum rule. Omitting it or
+sending `desktop` is refused. In stored JSON (dashboard panel queries, dashboard RUM
+variables, alert rules) it is `rumApplicationType`: a stored document without it reads as
+`browser`, but create, import and validate refuse a new one without it. It limits rows to
+the apps of that type, and a type with no apps returns no rows rather than an error. Fields
+are enforced per platform too (rule 10). Scope to an app with `application_id:<id>` or `env:production`.
 
 **The slowest failed requests in the last hour, 20 per page**
 
 ```json
 {
   "signal": "rum_resource",
+  "application_type": "browser",
   "from_time": "2026-10-20T10:00:00Z",
   "to_time": "2026-10-20T11:00:00Z",
   "query": "status_code>=500",
@@ -215,9 +225,10 @@ Quote values that contain a space or a colon. Exclude with `-field:value` or
 8. **`severity`** on `rum_error` is `crash` or `error`, lowercase. It is the label for
    `is_crash`; type `severity`, not `is_crash` as a string.
 9. **Boolean fields** (`session_is_active`, `slow_rendered`) take `true` or `false`.
-10. **Platform-specific fields are not enforced.** `lcp` is browser-only and
-    `battery_level` is mobile-only. Filtering on one for the wrong application type matches
-    nothing and raises no error.
+10. **Platform-specific fields are enforced.** `lcp` is browser-only and
+    `battery_level` is mobile-only. A field only the other platform sends is refused at
+    query time (`analyze-telemetry`, `search-rum`, `create-alert`, field values), so check
+    the field against the query's `application_type`.
 11. **`value_operation`** is `row_count`, `unique_count`, `avg`, `sum`, `min`, `max`,
     `p50`, `p75`, `p90`, `p95` or `p99`. `row_count` takes no field. Everything else takes
     exactly one `fields` entry. The numeric operations need a number field or an
@@ -239,6 +250,7 @@ Set `selectedMode` to the signal. Omitting it makes the sub-query a metrics quer
   "queries": {
     "A": {
       "selectedMode": "rum_view",
+      "application_type": "browser",
       "query": "browser_name:Chrome",
       "group_by_fields": [ { "field": "view_name", "is_attribute": false } ],
       "value_operation": "p90",
@@ -260,6 +272,7 @@ Set `selectedMode` to the signal. Omitting it makes the sub-query a metrics quer
   "queries": {
     "A": {
       "selectedMode": "rum_error",
+      "application_type": "browser",
       "query": "severity:crash env:production",
       "group_by_fields": [ { "field": "error_type", "is_attribute": false } ],
       "value_operation": "row_count"
@@ -276,24 +289,24 @@ Set `selectedMode` to the signal. Omitting it makes the sub-query a metrics quer
   "to_time": "2026-10-20T11:00:00Z",
   "query_type": "instant",
   "queries": {
-    "A": { "selectedMode": "rum_session", "value_operation": "row_count" },
-    "B": { "selectedMode": "rum_session", "query": "error_count>0", "value_operation": "row_count" },
+    "A": { "selectedMode": "rum_session", "application_type": "browser", "value_operation": "row_count" },
+    "B": { "selectedMode": "rum_session", "application_type": "browser", "query": "error_count>0", "value_operation": "row_count" },
     "C": { "query_type": "formula", "expression": "(B/A)*100" }
   }
 }
 ```
 
 **Slowest hosts by p95 request time, failed requests only**
-`selectedMode: rum_resource`, `query: "status_code>=500"`,
+`selectedMode: rum_resource`, `application_type: browser`, `query: "status_code>=500"`,
 `group_by_fields: [{"field":"resource_host"}]`, `value_operation: p95`,
 `fields: [{"field":"duration"}]` (nanoseconds)
 
 **Errors by feature flag value**
-`selectedMode: rum_error`, `group_by_fields: [{"field":"feature_flag.new_checkout"}]`,
+`selectedMode: rum_error`, `application_type: browser`, `group_by_fields: [{"field":"feature_flag.new_checkout"}]`,
 `value_operation: row_count`
 
 **Sessions by a custom attribute**
-`selectedMode: rum_session`, `group_by_fields: [{"field":"checkout.step","is_attribute":true}]`,
+`selectedMode: rum_session`, `application_type: browser`, `group_by_fields: [{"field":"checkout.step","is_attribute":true}]`,
 `query: "@checkout.step:(cart OR payment)"`
 
 ## Dashboard Panels
@@ -304,6 +317,8 @@ A stored panel query and the analyze call name the event type differently:
 |---|---|---|
 | analyze-telemetry sub-query | `selectedMode` | `rum_view` |
 | dashboard panel query | `selectedMode` + `rumEventType` | `"rum"` + `"view"` |
+| analyze-telemetry sub-query, search-rum, create-alert | `application_type` | `"browser"` or `"mobile"` |
+| dashboard panel query, alert rule, dashboard RUM variable | `rumApplicationType` | `"browser"` or `"mobile"` |
 
 A panel with `selectedMode: "rum_view"` fails validation, and `"rum"` without
 `rumEventType` is refused on save. The panel shape, with a `_ms` measure and its unit, is
