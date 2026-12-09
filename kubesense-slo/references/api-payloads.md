@@ -54,7 +54,7 @@ Identical to an alert rule's `query_config` entry.
 {
   "label": "A",                    // positional/cosmetic
   "selectedMode": "traces",        // traces | logs | metrics — DEFAULTS TO traces
-  "value_operation": "row_count",  // row_count | unique_count | avg | sum | min | max | p95 | p99
+  "value_operation": "row_count",  // row_count | unique_count | avg | sum | min | max | p95 | p99 — logs: row_count only
   "fields": [],                    // required for any non-count value_operation: [{"field":"duration","type":"float"}]
   "groupBy": [],                   // [{"field":"workload","type":"string","is_attribute":false}]
   "kql": "service:checkout",       // traces/logs only: the filter, in KQL with catalog labels
@@ -262,6 +262,60 @@ good when `value <operation> threshold_value`.
     downtime. The SLO stores cleanly and reports 0% compliance forever.
 - **Missing data counts as uptime.** For a traces/logs `time_slice`, a `row_count`
   of 0 is treated as missing, so a zero-traffic slice is good.
+
+### `time_slice` over logs — counts only
+
+A logs time slice compares the **number of matching log lines** in each slice to
+`threshold_value`. That is the only supported logs time slice: `value_operation:
+"row_count"`, no `fields`, and no percentile. The API accepts other aggregations, but
+the UI cannot show or edit them.
+
+A slice with no matching lines scores as **good** whatever the operator. That suits
+"at most N warning lines", and means a logs slice can never catch "at least N"
+(logs that stopped). Level values depend on the log source (`WARNING` below; others
+write `WARN`), so check them with `get-fields` first.
+
+The example is in the `unified_filter` form, the fallback when the server answers
+`kql_not_enabled`. With KQL on, send the same scope as `kql`. `cluster`, `namespace`
+and `workload` at the top level are metadata only, so the scope is in the filter.
+
+```json
+{
+  "name": "ingress: at most 10 WARNING lines a minute",
+  "slo_type": "time_slice",
+  "metric": "requests",
+  "slo_target_percentage": 99.0,
+  "operation": "LTE",
+  "threshold_value": 10,
+  "evaluation_window_days": 7,
+  "evaluation_time_interval_seconds": 60,
+  "status": "active",
+  "value": 0,
+  "cluster": "prod-cluster",
+  "namespace": "ingress-nginx",
+  "workload": "ingress-nginx-controller",
+  "good_events_filter": {"label": "A", "selectedMode": "metrics", "promql": "", "fields": []},
+  "total_events_filter": {
+    "selectedMode": "logs",
+    "value_operation": "row_count",
+    "groupBy": [],
+    "unified_filter": {
+      "type": "common",
+      "common_filter": [
+        {"field": "cluster", "operation": "IN", "values": ["prod-cluster"]},
+        {"field": "workload", "operation": "IN", "values": ["ingress-nginx-controller"]},
+        {"field": "namespace", "operation": "IN", "values": ["ingress-nginx"]},
+        {"field": "level", "operation": "IN", "values": ["WARNING"]}
+      ]
+    }
+  }
+}
+```
+
+A logs `by_count` SLI has the same shape on both filters (`row_count`, the good filter
+narrowed further). To exclude a value, use `NIN`. `NOT_IN` is not an operator: the
+current API refuses it with "use NIN", and older API versions stored it, after which
+every evaluation failed.
 
 ## Example 4 — `alert` (uptime)
 

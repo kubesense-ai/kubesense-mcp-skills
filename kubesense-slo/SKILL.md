@@ -76,6 +76,28 @@ catch an SLO that stored cleanly and evaluates nothing.
 `slo_type` defaults to `by_count` when omitted. The UI calls them "By Count", "By
 Time Slices" and "By Uptime".
 
+> [!IMPORTANT]
+> **Logs SLOs are count-only.** With `selectedMode: "logs"` the SLI is always a row
+> count, `value_operation: "row_count"` with no `fields`:
+>
+> - `by_count`: matching good log lines / matching total log lines.
+> - `time_slice`: matching log lines per slice, compared to `threshold_value`. For
+>   example, "at most 10 warning lines a minute" is a level filter, `LTE`, `10`, with
+>   a 60 s slice. Level values depend on the log source (`WARNING`, `WARN`, `ERROR`…),
+>   so read the real ones with `get-fields` first. A value that matches nothing scores
+>   every slice as good.
+>
+> A slice with no matching lines always counts as **good**, whatever the operator. So
+> a logs time slice can say "at most N", but never "at least N": a heartbeat or
+> "at least 1 line a minute" SLI stays at 100% when the logs stop. Use metrics for
+> those.
+>
+> Do not build a logs SLI from a percentile, `avg`, `sum`, `min`, `max` or
+> `unique_count` over a log field. The API does not refuse one, but the product treats
+> logs SLOs as count-only: the UI offers no aggregation for them, cannot show or edit
+> one, and saves `row_count`. For a latency-style SLI (p99 under 500 ms), use traces
+> (`duration`) or metrics.
+
 ## Routing
 
 | The user is asking… | Do this |
@@ -177,7 +199,7 @@ rule's query applies here.
 | `kql` | traces/logs filter, in KQL with catalog labels (`service:checkout status:ok`). The server compiles and stores it. Needs an explicit `selectedMode`. |
 | `unified_filter` | traces/logs filter tree, the older form: `{type, common_filter[], adv_filters{}}`. Use it only when the server answers `kql_not_enabled`. Never send both for a new SLO. |
 | `promql` | metrics only — the whole metrics query. (An alert rule's `queryMode` has no field here and is dropped.) |
-| `value_operation` | `row_count` (the normal choice), `unique_count`, `avg`, `sum`, `min`, `max`, percentiles |
+| `value_operation` | `row_count` (the normal choice), `unique_count`, `avg`, `sum`, `min`, `max`, percentiles. **Logs: `row_count` only.** |
 | `fields` | required for any non-count `value_operation` |
 | `groupBy` | `[{field, type, is_attribute}]` — see Grouping |
 | `alert_ids` | alert-type SLOs only |
@@ -193,9 +215,9 @@ rule's query applies here.
 > There is one divergence to know about: **`POST /api/slo/preview` runs the query
 > through the API's own explore engine, while the evaluator runs it through the
 > rule-engine.** Their field maps overlap but are not identical, so a name that
-> previews fine can still error on every evaluation. Preview also **hardcodes
-> `row_count` for traces and logs** (ignoring `value_operation` and `fields`, so a
-> latency SLI previews request counts) and **samples ~300 points** for metrics rather
+> previews fine can still error on every evaluation. A **`by_count`** preview also
+> **hardcodes `row_count` for traces and logs** (ignoring `value_operation` and
+> `fields`; a `time_slice` preview does use them), and preview **samples ~300 points** for metrics rather
 > than evaluating every bucket. Preview catches an empty or wrong filter; it does not
 > validate the number. Confirm on the first real buckets after creating.
 
@@ -386,3 +408,5 @@ of "this number looks wrong".
    `evaluate_from` to when its rules started existing.
 11. Never claim an SLO was created unless `POST /api/slo` returned an id — and never
    call it working until a real bucket came back with events (step 6).
+12. A logs SLI (`selectedMode: "logs"`) is a row count, for both `by_count` and
+   `time_slice`. Never give it a percentile or another aggregation over a log field.
