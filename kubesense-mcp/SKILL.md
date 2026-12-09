@@ -86,7 +86,7 @@ total, only `returned=<n> truncated=<bool>`.
 Set `MCP_LOG_LEVEL=debug` server-side to log per-call argument payloads without raising
 the global log level.
 
-## Tools (62)
+## Tools
 
 **Discovery — call before querying**
 
@@ -152,7 +152,7 @@ report it. Call it before any cloud metric query: it gives the real `provider`,
 
 **Alerts** — see [kubesense-alerts](../kubesense-alerts/SKILL.md)
 
-`list-alerts` (external Alertmanager, 50 rows by default) · `list-active-alerts` (native store, firing) ·
+`list-alerts` (external Alertmanager) · `list-active-alerts` (native store, firing) ·
 `list-alert-rules` (rule definitions) · `get-alert-details` (returns the `updated_at` that `update-alert` needs) · `get-alert-history` ·
 `list-notification-channels` · `find-investigation-for-alert` · `get-investigation` ·
 `start-investigation` (write: a background AI root-cause run; takes `alert_rule_id` and `fingerprint`; returns a run already going with `already_running=true`)
@@ -230,18 +230,10 @@ write tool can delete a pipeline or a rule.
 
 With a `document` (a JSON object, or a string containing one) each reports every schema
 problem at once as `path` / `rule` / `message`, where `path` is a JSON Pointer to the value to
-fix. They are also the **preview** for the write tools, which take no `dry_run`:
-
-| Preview | Send |
-|---|---|
-| `create-alert` | `create-alert`'s arguments: runs its checks, the duplicate-name check, previews the query and echoes the normalised operator |
-| `update-alert` | `alert_rule_id` + `update-alert`'s arguments, optionally `expected_updated_at` |
-| `create-dashboard` | `document` + `name` (duplicate-name check), or `clone_from` + `name` |
-| `update-dashboard` | `dashboard_id` + `update-dashboard`'s arguments |
-
-Run whatever you assembled by hand through the matching one, and **validate, then write**:
-the validate call needs no approval, the write call needs one. Details: [kubesense-alerts](../kubesense-alerts/SKILL.md#previewing-a-write)
-and [kubesense-dashboards](../kubesense-dashboards/SKILL.md#always-validate-before-you-finish).
+fix. They also preview the write tools: **validate, then write once**. The validate call needs
+no approval, the write call needs one. What to send for each write tool is in
+[kubesense-alerts](../kubesense-alerts/SKILL.md#preview-a-write-with-validate-alert-json) and
+[kubesense-dashboards](../kubesense-dashboards/SKILL.md#always-validate-before-you-finish).
 
 **Write — mutates state**
 
@@ -262,6 +254,8 @@ Claude Code asks too, even in auto mode (it denies them in `dontAsk` mode). Stat
   prefer `panel_operations` over a whole `preset`. Address a panel by its `panel_id` (with an
   optional `panel_version`) when you have one. A whole `preset` must keep its `tabs` key, and
   preset JSON never carries panel ids.
+- A read-only role or a missing user is refused as a tool error. Report it to the user and do
+  not retry.
 - `create-log-pipeline` and `update-log-pipeline` change live ingestion: run
   `test-log-pipeline` on sample logs and show the user the exact pipeline before calling
   either. Read [kubesense-log-pipelines](../kubesense-log-pipelines/SKILL.md).
@@ -577,22 +571,20 @@ and correct the call rather than retrying it.
 
 | Situation | Behaviour |
 |---|---|
+| an unknown or misspelled argument name (any tool) | refused, listing the valid argument names |
 | unknown `sort_by` / `sort_direction` (list tools), unknown `kind` (`get-recent-changes`), unknown `provider` (`list-cloud-integrations`) | refused, with the accepted values |
 | `pod` and `node` together on `get-infra-issues` | refused: call once per object |
 | a node or workload name present in several clusters | error listing the clusters: pass `cluster` |
 | a cluster the caller may not use (service account bound to clusters) | error listing the clusters it can; `get-distributed-trace` instead drops those spans (`hidden_spans`); with no `clusters` named, query tools use the bound ones |
-| a name already taken (`create-alert`, `create-dashboard`) | refused, see Write above |
-| `update-dashboard` whole `preset` without `preset_version`; `update-log-pipeline` without `updated_at` | refused |
 
 Result caps, all reported with `truncated=true` (or `total_series`) when they cut:
 
 | Tool | Cap |
 |---|---|
-| list tools | page of at most 200 rows; `returned` and `truncated` in the header |
-| `list-alerts` | 50 rows by default |
+| list tools | page of at most 200 rows; `returned` and `truncated` in the header. Exceptions: `list-alerts` max 500, `list-active-alerts` max 1000 |
 | `get-available-metrics` | 200 names by default (max 5000) |
 | `analyze-metrics`, instant `analyze-telemetry` | 100 series by default (max 1000); range `analyze-telemetry` 20 (max 100) |
-| `execute-sql`, `execute-spl` | 1000 rows; cells cut at 2 KB (`max_cell_bytes`, max 64 KB) |
+| `execute-sql`, `execute-spl` | 1000 rows; cells cut at 2 KB (`max_cell_bytes`, max 1 MB; the output cap is `max(256 KB, 2×max_cell_bytes)`) |
 
 ## Pagination
 
@@ -603,9 +595,8 @@ cursor is exact for every sort order and is refused under another query. `sort` 
 `newest_first` (default) or `oldest_first`; traces also take `slowest_first` and
 `fastest_first`.
 
-Without a cursor you can narrow `to_time` to the **minimum** `timestamp` of the page, copied
-verbatim at millisecond precision (the window is half-open). That can skip rows across
-clusters and drops rows sharing that millisecond, so use the cursor for any exhaustive read.
+Without a cursor, narrow `to_time` to the page's **minimum** `timestamp`, copied verbatim.
+That can skip rows, so use the cursor for any exhaustive read.
 
 `search-logs` counts can time out (about 15 s each). The rows still come back, and the header
 reads `total_count=unknown … counts_timed_out=true`. The header also has

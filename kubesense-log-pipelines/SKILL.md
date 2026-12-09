@@ -180,6 +180,9 @@ with the **full** proposed list to test an edit, shown beside what the saved rul
 - Each rule's program runs in order in the same Vector the pipeline uses. A rule that does
   not compile is reported in `checks` and the logs are not run. With no `logs` it only
   compile-checks.
+- **`would_be_refused`** (proposed `rules`) says why a save would be refused and how to fix
+  it; the rules still run. **`warnings`** (saved rules) lists what a create or update would
+  refuse today, such as a `block` rule that drops every log.
 - **`inputs` are not simulated.** Every sample runs through the rules as if the pipeline
   matched it, so use `search-logs` to confirm the logs the `inputs` select.
 - Use real lines from the Sample step: at least one the rule must change and one it must not

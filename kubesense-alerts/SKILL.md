@@ -18,7 +18,7 @@ Two distinct jobs, don't confuse them:
 - **Editing** an existing rule — `update-alert`, partial, with a version token.
 
 Every write is **validate, then write**: `validate-alert-json` previews `create-alert` and
-`update-alert` with no approval prompt. Neither write tool takes `dry_run`.
+`update-alert` with no approval prompt.
 
 ## Routing
 
@@ -39,7 +39,7 @@ Every write is **validate, then write**: `validate-alert-json` previews `create-
 | "why did this fire but page nobody?" | channel cadence first, then whether a **maintenance window** covers it |
 | "put these rules in a list / folder" | UI-only grouping — no MCP surface, say so rather than guessing |
 | you hand-built rule JSON and want it checked | `validate-alert-json` with `document`, before handing it over |
-| "will this rule work / does the name clash / what would the edit do" | `validate-alert-json` with the write tool's arguments — [Previewing a Write](#previewing-a-write) |
+| "will this rule work / does the name clash / what would the edit do" | `validate-alert-json` with the write tool's arguments — [Preview a write with `validate-alert-json`](#preview-a-write-with-validate-alert-json) |
 | "alert on page load time / frontend errors / crashes" (RUM) | a RUM rule — `create-alert` with a `rum_*` signal, or import JSON. See [RUM Rules](#rum-rules) |
 | "alert when a synthetic check fails / is slow" | one monitor: its own managed rule already does it. Across monitors, locations or a team: a metrics rule over `kubesense_synthetics_*`. See [Synthetics Rules](#synthetics-rules) |
 | "alert when someone runs too many / too slow / too expensive queries" | a metrics rule over `kubesense_query_*`. See [Query Usage Rules](#query-usage-rules) |
@@ -50,7 +50,7 @@ Every write is **validate, then write**: `validate-alert-json` previews `create-
 | Tool | Scope |
 |---|---|
 | `list-active-alerts` | Currently-firing series from the **native** store, joined with rule metadata. Filters: `from_time`/`to_time`, `fingerprint`, `alert_rule_id` (every series of one rule), `severity`, `acknowledged`, `assignee`, `include_resolved`, or a KQL `query` over `source`, `status` (`Firing`/`Resolved`), `severity`, `ack`, `assignee`, `alert` (rule name), `notification_channel`, `rule_state` (`firing`/`normal`), `rule_status` (`enabled`/`disabled`), `query_type`, `created_by` and labels as `@key` (e.g. `severity:critical ack:Unacknowledged @namespace:prod`). `limit` defaults to 50 (max 1000) with `offset`; `total_count` counts after every filter. Each row has `rule_name` (the raw rule template, so it can still show `{{label}}`) and `summary` (the name rendered for that series): quote `summary` to the user. |
-| `list-alerts` | The **external Alertmanager** — label-only, no rule config. Optional KQL `query` over `alertname`, `severity`, `state`, `namespace` and `fingerprint`. Different source; use `list-active-alerts` unless you specifically want Alertmanager state or silences. Returns **50 rows** by default, silences included: raise `limit` (max 500) or narrow with `query` / `state` when `truncated=true`. |
+| `list-alerts` | The **external Alertmanager** — label-only, no rule config. Optional KQL `query` over `alertname`, `severity`, `state`, `namespace` and `fingerprint`. Different source; use `list-active-alerts` unless you specifically want Alertmanager state or silences. Returns **50 rows** by default, silences included: when `truncated=true`, call again with `offset` set to the header's `next_offset`, raise `limit` (max 500) or narrow with `query` / `state`. |
 | `list-alert-rules` | Rule *definitions*, including disabled and non-firing ones. Newest first. Filters: `enabled`, `state`, `severity`, `query_type`, `search`, `created_by`, or a KQL `query` over `name`, `enabled`, `state`, `severity`, `query_type`, `created_by`, `evaluation`, `notification_channel` and rule labels as `@key` (e.g. `severity:critical state:firing -@team:infra`). Each row has `enabled`, the channel names and `evaluation_issue_kind` / `evaluation_issue`: a rule whose kind is `error` has a stale `current_state`, so open it first when an alert "should have fired". |
 | `get-alert-details` | One rule's full config (`query_config`, condition, threshold) **plus** its firing instances. Start here when investigating. Each logs or traces query that filters carries `kql`, its stored filter written as KQL: paste it into the `query` argument of `search-logs` / `analyze-logs` to look at the same rows, and never translate the stored tree by hand. A query with `legacy` {reason, detail} has no faithful KQL form; read its `unified_filter`. It also returns the rule's `updated_at` (the version token `update-alert` needs), the latest evaluation's outcome, and at most **50** firing series (`active_total` is how many fire; page the rest with `list-active-alerts` and `alert_rule_id`). |
 | `get-alert-history` | Triggered/resolved transitions, newest first — tells you chronic vs new. `from_time`/`to_time` bound it; `limit` (default 20, max 200) and `offset` page it. |
@@ -268,7 +268,7 @@ rule remains an import-JSON job.
 `labels` attaches extra labels to the rule and to every alert it fires. They route, and
 they resolve in `{{placeholders}}` — see below.
 
-### Previewing a Write
+### Preview a write with `validate-alert-json`
 
 `validate-alert-json` is the preview for both write tools: read-only, no approval prompt,
 nothing stored. Send the write tool's own arguments instead of `document`:

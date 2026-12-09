@@ -93,8 +93,7 @@ Returns TSV: `name`, `source`, `env_type`, `updated_at`.
 { "clusters": ["prod-us"], "sort_by": "memory_usage_percent", "sort_direction": "DESC" }
 ```
 
-`sort_by` takes `cpu_usage_percent`, `memory_usage_percent`, `disk_usage_percent` (the older
-`*_precent` spelling still works), or `name`, `cluster`, `ready`, `kubelet_version`,
+`sort_by` takes `cpu_usage_percent`, `memory_usage_percent`, `disk_usage_percent`, or `name`, `cluster`, `ready`, `kubelet_version`,
 `instance_type`, `creation_timestamp`. An unknown value is refused with the full list; so is
 `running_pods`, which is an output column only.
 
@@ -231,10 +230,9 @@ for telemetry once they come back clean.
    namespace name.
 3. `get-pod-detail` requires `name` + `namespace` + `cluster` (or `uid` alone); `get-workload-detail`
    requires `workload` + `namespace`. Discover them with the matching `list-*` call.
-4. An unknown `sort_by`, `sort_direction` or `kind` is refused: read the accepted values in the error.
-5. Prefer `list-issues` / `get-infra-issues` over re-deriving problems from raw
+4. Prefer `list-issues` / `get-infra-issues` over re-deriving problems from raw
    telemetry — the platform already did the detection.
-6. Scope `get-recent-changes` and `get-infra-issues` with `namespace` + `workload`;
+5. Scope `get-recent-changes` and `get-infra-issues` with `namespace` + `workload`;
    unscoped calls are noisy.
 7. Default window is 1 hour. If a result set looks empty, widen the window before
    concluding nothing happened.

@@ -98,7 +98,7 @@ the OTel family splits it into `process_pid`, `process_command_line`, and
   (totals, current state, top-N).
 - `query_type` defaults to `range`.
 - **Step** defaults to `max(window/30, 15)` seconds; pass `step_seconds` for a finer one
-  (more than 11000 points per series is refused).
+  (more than 11000 points per series is refused). `step` is accepted as an alias.
 - **At most `limit` series come back** (default 100, max 1000), those with the largest
   values. `total_series` says how many the store returned and `truncated=true` that some were
   dropped: aggregate with `sum by (...)` or pick with `topk()` / `bottomk()` rather than

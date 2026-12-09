@@ -192,8 +192,8 @@ window and the cluster filter first.
 - **1000 rows** unless the query carries its own `LIMIT`; a result of exactly 1000 rows reads
   as `truncated=true`. Aggregate in SQL rather than pulling rows back to count them.
 - **Cells are cut at 2 KB**, ending `…[+N bytes]`, and the whole result at 256 KB. Pass
-  `max_cell_bytes` (max 65536) to read a long value such as a full log body, with a `LIMIT`
-  small enough to stay under 256 KB.
+  `max_cell_bytes` (max 1 MB) to read a long value such as a full log body; the result then
+  stops at `max(256 KB, 2×max_cell_bytes)`, so use a `LIMIT` small enough to fit.
 - A query that runs past 2 minutes returns `status=failed`: narrow the window, add a
   selective `WHERE` or aggregate.
 - Execution is read-only. `INSERT` / `ALTER` / `DROP`, multiple statements, and functions

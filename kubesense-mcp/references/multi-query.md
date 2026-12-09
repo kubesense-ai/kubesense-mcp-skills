@@ -48,7 +48,7 @@ formulas are keyed by it, so labels must be unique. A missing label defaults by 
 | events | `"selectedMode": "events"` (custom events: GitHub, CI, deploys; fields from `get-fields` with `signal: "events"`) |
 | rum | `"selectedMode": "rum_session"`, `"rum_view"`, `"rum_action"`, `"rum_error"`, `"rum_resource"` or `"rum_long_task"`, plus a required `"application_type"` (`"browser"` or `"mobile"`); fields from `get-fields` with the same signal; see [kubesense-rum](../../kubesense-rum/SKILL.md) |
 | metrics | `"selectedMode": "metrics"` |
-| formula | `"selectedMode": "formula"` (the older `"query_type": "formula"` is still accepted) |
+| formula | `"selectedMode": "formula"` |
 
 > [!WARNING]
 > **A formula is `"selectedMode": "formula"` plus an `expression`.** There is no

@@ -42,8 +42,7 @@ Both go through the same server-side schema check, so a preset that passes
 
 Call **`validate-dashboard-json`** on the preset before creating it or handing it over.
 It stores nothing and needs no approval, so call it as often as you need. It is also the
-**preview** for every dashboard write: validate first, then write once. `create-dashboard`
-and `update-dashboard` take no `dry_run`.
+**preview** for every dashboard write: validate first, then write once.
 
 | To preview | Send to `validate-dashboard-json` |
 |---|---|

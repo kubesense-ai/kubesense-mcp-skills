@@ -196,18 +196,13 @@ Same input shape as `search-logs`. Output is TSV with a
 
 ### Pagination: follow `next_cursor`
 
-Call again with `cursor=<next_cursor>` and the **same** `from_time`, `to_time`, `query`,
-`clusters`, `required_fields`, `sort` and `page_size` while `next_cursor` is non-empty. The
-cursor resumes exactly after the last row, in any sort order; one replayed under another
-query is refused. Stop when it is empty or the answer is settled.
-
+Follow the cursor as described in [Pagination](../kubesense-mcp/SKILL.md#pagination).
 `sort` is `newest_first` (default), `oldest_first`, `slowest_first` or `fastest_first`; the
 last two order by duration, which finds the exact slowest spans. An unknown value is refused.
 
-Without a cursor, and only under `newest_first`, narrow `to_time` to the **minimum
-`timestamp`** of the page (the span's start time, copied verbatim); spans sharing that
-millisecond are dropped. Prefer `analyze-traces` over paging whenever the answer is a number.
-A cell over 2048 bytes is cut and ends `…[+N bytes]`.
+The no-cursor `to_time` fallback works only under `newest_first`, on the **minimum
+`timestamp`** (the span's start time). Prefer `analyze-traces` over paging whenever the
+answer is a number. A cell over 2048 bytes is cut and ends `…[+N bytes]`.
 
 Touching `duration_ms`, `trace_id`, `span_id`, or any attribute sets `is_free_search` and
 routes to the raw table — slower, no rollups.

@@ -143,7 +143,8 @@ silently, exactly as a wrong `@attr` does on the SQL side. Confirm keys with
 
 - **1000 rows** unless the pipeline ends with `| head N`, `| tail N` or `| limit N`.
 - **Cells are cut at 2 KB** (`…[+N bytes]`), the result at 256 KB. Pass `max_cell_bytes`
-  (max 65536) on `execute-spl` to read a long value, with `| head N` small enough to fit.
+  (max 1 MB) on `execute-spl` to read a long value; the result then stops at
+  `max(256 KB, 2×max_cell_bytes)`, so use a `| head N` small enough to fit.
 - A runtime failure is `status=failed`, not `valid=false`; `# warning=` lines say when a
   catalog label such as `type` or `instance` was read as an attribute.
 - Read-only; filesystem, network and system functions are rejected.
