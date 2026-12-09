@@ -18,9 +18,9 @@ for connection and auth.
 
 | Tool | Purpose | Notes |
 |---|---|---|
-| `get-available-metrics` | List metric names | `search_keywords` are **AND**-matched, case-insensitive substrings |
-| `get-metric-labels` | List label names on one metric | `name` required |
-| `analyze-metrics` | Execute PromQL | `from_time`, `to_time`, `query_type`, `promql` all required |
+| `get-available-metrics` | List metric names | `search_keywords` are **AND**-matched, case-insensitive substrings; at most `limit` names (default 200, max 5000) |
+| `get-metric-labels` | List label names on one metric, or one label's values | `name` required; `label` switches to that label's values |
+| `analyze-metrics` | Execute PromQL | `from_time`, `to_time`, `promql` required; `query_type` defaults to `range` |
 
 All three resolve RBAC against the **`infrastructure`** module — a permission error here
 means the caller lacks infrastructure access, not that the metric is missing.
@@ -38,17 +38,22 @@ get-available-metrics  →  get-metric-labels  →  analyze-metrics
 
 `get-available-metrics` defaults to the **last 1 hour**. A sparse metric that reported
 90 minutes ago will not appear — widen `from_time`/`to_time` before concluding it does
-not exist.
+not exist. If the store refuses a wide window, the header says `window_fallback=7d`: only the
+last 7 days were searched, and an older metric can still be queried by name.
 
 ```json
 { "search_keywords": ["container", "memory"], "limit": 40 }
 ```
 
 Both keywords must appear in the name, so `["container","memory"]` matches
-`container_memory_working_set_bytes` but not `container_cpu_usage_seconds_total`.
+`container_memory_working_set_bytes` but not `container_cpu_usage_seconds_total`. When no
+name has every word, names with any word come back and the header reads `match=any`.
+`truncated=true` means more matched: add keywords.
 
-`get-metric-labels` returns **label names only**, not values. To see values, query the
-metric with `analyze-metrics` and read the series labels off the result.
+`get-metric-labels` returns label **names**. Pass `label` to list that label's **values**
+(`limit` default 200, max 5000), for example `{"name": "kube_pod_info", "label": "namespace"}`,
+instead of running a throwaway `count by (label)` query. `series=none` in the header means
+the metric has no series in the window.
 
 ## Label Conventions (the #1 cause of empty results)
 
@@ -91,7 +96,13 @@ the OTel family splits it into `process_pid`, `process_command_line`, and
 
 - `query_type: "range"` → a time series (trends). `"instant"` → one scalar per series
   (totals, current state, top-N).
-- **Step is computed for you**: `max(window/30, 15)` seconds. You cannot set it.
+- `query_type` defaults to `range`.
+- **Step** defaults to `max(window/30, 15)` seconds; pass `step_seconds` for a finer one
+  (more than 11000 points per series is refused).
+- **At most `limit` series come back** (default 100, max 1000), those with the largest
+  values. `total_series` says how many the store returned and `truncated=true` that some were
+  dropped: aggregate with `sum by (...)` or pick with `topk()` / `bottomk()` rather than
+  raising `limit`.
 
 ### Interval macros
 

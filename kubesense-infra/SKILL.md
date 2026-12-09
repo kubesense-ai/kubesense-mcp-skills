@@ -21,7 +21,7 @@ for connection and auth.
 
 | The user is asking… | Call | Not |
 |---|---|---|
-| "which clusters / what cluster names can I use?" | `list-clusters` | guessing a cluster name — every other tool's `clusters` filter is free-text with **no validation**, so a typo silently returns nothing |
+| "which clusters / what cluster names can I use?" | `list-clusters` | guessing a cluster name — the query tools' `clusters` filter is free-text with **no validation**, so a typo silently returns nothing (the inventory tools error and list the valid ones) |
 | "what's running / how many pods / pod inventory" | `list-pods` | `search-logs` — logs only show pods that logged |
 | "why is this pod restarting / crashlooping / OOMKilled" | `get-infra-issues` | `list-pods` (gives the restart *count*, not the *reason*) |
 | "what changed / did someone deploy / why did it break at 14:00" | `get-recent-changes` | anything else — **check this first**, it is the cheapest root cause |
@@ -44,7 +44,7 @@ not read out of a previous call.
 | `list-nodes` | Nodes with CPU/mem/disk pressure and readiness | — |
 | `get-node-detail` | One node: conditions, taints, addresses, capacity | `name` |
 | `list-pods` | Pods with phase, restarts, usage | — |
-| `get-pod-detail` | One pod: container statuses, exit codes, last state, QoS | `name`, `namespace`, `cluster` |
+| `get-pod-detail` | One pod: container statuses, exit codes, last state, QoS, recent events | `name`, `namespace`, `cluster`, or `uid` alone |
 | `list-workloads` | Workloads with golden signals (RPS, p95, error rate) | — |
 | `get-workload-detail` | One workload: replicas, 4xx/5xx counts, RPS | `workload`, `namespace` |
 | `list-issues` | Problems KubeSense already detected | — |
@@ -52,7 +52,14 @@ not read out of a previous call.
 | `get-recent-changes` | Image updates (deploys) and replica scaling | — |
 
 Every tool defaults to **the last 1 hour** and **all accessible clusters**. Pass
-`from_time`/`to_time` (RFC3339) to widen; pass `clusters` to narrow.
+`from_time`/`to_time` (RFC3339) to widen; pass `clusters` (or one `cluster`) to narrow. An unknown
+cluster is an error that lists the valid ones. A service account bound to clusters gets an
+error listing its own for any other cluster.
+
+Lists return `returned=<n> truncated=<bool>` in the header. Page size is capped at 200;
+`truncated=true` means pass `page` + 1. An unknown `sort_by` or `sort_direction` is refused
+with the accepted values. A node or workload name that exists in several clusters is an
+error listing them: pass `cluster`.
 
 `list-pods`, `list-nodes`, `list-workloads` and `list-issues` also take an optional KQL
 `query`, ANDed with the other arguments:
@@ -83,21 +90,20 @@ Returns TSV: `name`, `source`, `env_type`, `updated_at`.
 ## Nodes
 
 ```json
-{ "clusters": ["prod-us"], "sort_by": "memory_usage_precent", "sort_direction": "DESC" }
+{ "clusters": ["prod-us"], "sort_by": "memory_usage_percent", "sort_direction": "DESC" }
 ```
 
-> [!WARNING]
-> `sort_by` for nodes is spelled **`_precent`**, not `_percent` — the accepted values
-> are `memory_usage_precent`, `disk_usage_precent`, `cpu_usage_precent`. The *output*
-> columns use the correct spelling (`memory_usage_percent`). Passing `_percent` to
-> `sort_by` does not sort.
+`sort_by` takes `cpu_usage_percent`, `memory_usage_percent`, `disk_usage_percent` (the older
+`*_precent` spelling still works), or `name`, `cluster`, `ready`, `kubelet_version`,
+`instance_type`, `creation_timestamp`. An unknown value is refused with the full list; so is
+`running_pods`, which is an output column only.
 
 Output: `name`, `cluster`, `ready`, `running_pods`, `cpu_usage_percent`,
 `memory_usage_percent`, `disk_usage_percent`, `kubelet_version`, `instance_type`,
 `uid`, `creation_timestamp`.
 
-`get-node-detail` takes `name` (required) and optional `clusters` to disambiguate a
-name present in several clusters. It returns conditions, addresses, labels, taints,
+`get-node-detail` takes `name` (required) and optional `cluster` for a name present in several
+clusters (without it, such a name is an error listing them). It returns conditions, addresses, labels, taints,
 and capacity/usage as a record with `## conditions` / `## addresses` sub-tables.
 
 ## Pods
@@ -107,14 +113,20 @@ and capacity/usage as a record with `## conditions` / `## addresses` sub-tables.
 ```
 
 - `status` filters on pod **phase**: `Running`, `Pending`, `Failed`, `Succeeded`, `Unknown`.
-- `sort_by` accepts `memory_usage` or `cpu_usage` only.
+- `sort_by` accepts `memory_usage`, `cpu_usage`, `restarts`, `name`, `namespace`, `status`,
+  `node`, `owner`, `workload`, `cluster` and `creation_time`, among others; an unknown value
+  is refused with the full list.
 
-Output: `name`, `namespace`, `cluster`, `status`, `owner_kind`, `owner`, `node`,
-`restarts`, `cpu_usage`, `memory_usage`, `creation_time`.
+Output: `name`, `uid`, `namespace`, `cluster`, `status`, `owner_kind`, `owner`, `node`,
+`restarts`, `cpu_usage`, `memory_usage`, `creation_time`, `ready_containers` (`2/3`),
+`last_termination_reason` (for example `OOMKilled`; blank when none), `cpu_limit`,
+`memory_limit` and the usage as a percent of each limit (blank without a limit).
 
-`get-pod-detail` needs **all three** of `name`, `namespace`, `cluster`. It is the tool
-that answers *why* a pod restarted — container statuses carry the restart reason, exit
-code, and last terminated state, which `list-pods` does not.
+`get-pod-detail` takes `name` + `namespace` + `cluster` together, or the `uid` that
+`list-pods` prints, alone. It is the tool that answers *why* a pod restarted: container
+statuses carry the restart reason, exit code and last terminated state, and an `events`
+section lists the pod's recent Kubernetes events (last hour unless `from_time`/`to_time`
+say otherwise; `events=false` leaves them out).
 
 ## Workloads
 
@@ -125,10 +137,13 @@ golden signals already joined from traces.
 { "namespace": "production", "kind": "Deployment", "sort_by": "error_rate", "sort_direction": "DESC" }
 ```
 
-`sort_by` accepts `rps`, `p95`, `errors`, `error_rate`, `restarts`.
+`sort_by` accepts `rps`, `p95`, `errors`, `error_rate`, `success_rate`, `requests`,
+`external_calls`, `issue_count`, `ready`, `name`, `namespace`, `cluster`, `kind`, `age`.
+`desired` and `restarts` cannot be sorted on: use `list-pods` with `sort_by=restarts`.
 
 Output: `name`, `namespace`, `cluster`, `kind`, `ready`, `desired`, `restarts`, `rps`,
-`p95`, `error_rate`, `issue_count`, `service_protocols`.
+`p95` (nanoseconds), `p95_ms`, `error_rate`, `issue_count`, `service_protocols`. `desired`
+and `restarts` are blank, never 0, when they could not be read.
 
 Use this for a **health sweep** — it is one call for what would otherwise be an
 `analyze-traces` per workload. Drop to `analyze-traces` when you need a slice the
@@ -145,6 +160,7 @@ Output: `issue_id`, `kind`, `cluster`, `primary_workload`, `primary_namespace`,
 another page exists, so pass `page` + 1 before calling the list complete. Pages are
 contiguous: `page` + 1 starts at the row after the last one shown, so no rows are skipped.
 
+`limit` caps the rows returned. An `issue_description` column carries one sample message.
 `associate_workload` is the *other* side of a connectivity issue — the dependency that
 `primary_workload` failed to reach. For the full caller/callee graph around a workload, use
 `get-service-map`; paste its `## call tree` verbatim in a fenced code block.
@@ -158,12 +174,15 @@ probe-failure tool.
 { "namespace": "production", "workload": "checkout", "reason": "OOMKilling" }
 ```
 
+For one object, pass `pod` (from `list-pods`) or `node` (from `list-nodes`) instead of
+`workload`. Not both: an issue is about one object, so the call is refused.
+
 Known `reason` values: `OOMKilling`, `BackOff`, `Unhealthy`, `FailedScheduling`,
 `FailedMount`, `ImagePullBackOff`, `NodeNotReady`. **Omit `reason` to see all failure
 modes** — narrow only once you know which one you're chasing.
 
 Output: `reason`, `type`, `workload`, `object`, `namespace`, `exit_code` (crashes only),
-`message`, `count`, `last_seen`. Defaults to limit 50, max 200. The header is
+`message`, `count`, `first_seen`, `last_seen`. Defaults to limit 50, max 200. The header is
 `returned=<N> truncated=<bool>`: when `truncated=true`, more failures exist than the limit
 returned, so raise `limit` or narrow `namespace` / `workload` before saying "that is all".
 
@@ -180,7 +199,7 @@ cheapest hypothesis you will test.
 { "namespace": "production", "workload": "checkout", "kind": "image_update" }
 ```
 
-`kind` is `image_update` or `scaling`; omit for both. Output: `kind`, `workload`,
+`kind` is `image_update` or `scaling`; omit for both, any other value is refused. Output: `kind`, `workload`,
 `namespace`, `object`, `detail`, `when` — where `detail` reads like
 `kubesense: dev-v1.2.1279 -> dev-v1.2.1280` or `replicas 1 -> 0`. Defaults to limit 50,
 max 200. The header is `returned=<N> truncated=<bool>`; `truncated=true` means older
@@ -206,13 +225,13 @@ for telemetry once they come back clean.
 
 ## Rules
 
-1. **`list-clusters` before any `clusters` filter.** The filter is unvalidated free
-   text — a wrong name returns an empty result that looks exactly like "no data".
+1. **`list-clusters` before any `clusters` filter.** On the query tools the filter is
+   unvalidated free text — a wrong name returns an empty result that looks exactly like "no data".
 2. Names flow forward from list → detail calls. Never invent a pod, node, workload, or
    namespace name.
-3. `get-pod-detail` requires `name` + `namespace` + `cluster`; `get-workload-detail`
+3. `get-pod-detail` requires `name` + `namespace` + `cluster` (or `uid` alone); `get-workload-detail`
    requires `workload` + `namespace`. Discover them with the matching `list-*` call.
-4. Node `sort_by` uses the misspelling `_precent`; output columns use `_percent`.
+4. An unknown `sort_by`, `sort_direction` or `kind` is refused: read the accepted values in the error.
 5. Prefer `list-issues` / `get-infra-issues` over re-deriving problems from raw
    telemetry — the platform already did the detection.
 6. Scope `get-recent-changes` and `get-infra-issues` with `namespace` + `workload`;

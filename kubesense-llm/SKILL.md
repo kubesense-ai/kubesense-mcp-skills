@@ -72,7 +72,11 @@ gen_ai_system:(openai OR anthropic) -service_name:eval-runner
   trace whose root succeeded but a child span failed. At span level it is matched per span.
 - `input` and `output` (the prompt and the completion) are large and come back only when listed
   in `required_fields`. Ask for them only when the user wants the text.
-- Spans written by KubeSense's own LLM-as-judge evaluation runs are left out.
+- Spans written by KubeSense's own LLM-as-judge evaluation runs are left out; pass
+  `include_eval: true` to include them.
+- `trace_id` reads **one trace whole**: every span of it, oldest first, up to 200, each with
+  its `input` and `output`. `from_time` / `to_time` must contain the trace. It cannot be
+  combined with `query`, `level`, `sort_by`, `sort_order` or `cursor` (refused).
 
 To find the worst offenders, sort instead of paging: `sort_by: "total_cost"` (or `duration_ms`,
 `ttft_ms`, `total_tokens`) with `sort_order: "desc"` and a small `page_size` (default 10, at most
@@ -98,7 +102,9 @@ are required.
   `env`, `service_name`, `status`. A high-cardinality field such as `session_id` is cut to the
   `limit` largest groups (default 20, at most 100).
 - Unlike search, the evaluation (LLM-as-judge) spans are **included**, as on the Overview page.
-  Add `-source:eval` to `query` to leave them out.
+  Pass `include_eval: false`, or add `-source:eval` to `query`, to leave them out.
+- `fields` and `group_by_fields` take plain field names (`"request_model"`) as well as
+  `{"field": ...}` objects.
 - Durations are per span. For the duration of a whole trace use `search-llm-traces` at trace level.
 
 | Question | Arguments |

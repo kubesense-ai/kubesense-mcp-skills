@@ -177,30 +177,25 @@ Say the totals are unknown rather than quoting a number, and narrow `query` or t
 the user needs one. With `total_count=unknown`, a full page does not mean the window is
 exhausted: keep paging until a page comes back with fewer rows than `page_size`.
 
-### Pagination is window-based
+### Pagination: follow `next_cursor`
 
-There is **no `page` or `offset` parameter.** The window is half-open
-(`from_time <= timestamp < to_time`), so you page by narrowing `to_time`:
+There is **no `page` or `offset` parameter.** The header carries `next_cursor`. While it is
+non-empty, call again with `cursor=<next_cursor>` and the **same** `from_time`, `to_time`,
+`query`, `clusters`, `required_fields`, `sort` and `page_size`. The cursor resumes exactly
+after the last row returned, so nothing is skipped across clusters; one replayed under another
+query is refused. Stop when `next_cursor` is empty or the answer is settled.
 
-1. Query your real window.
-2. Take the **minimum** `timestamp` among the returned rows — do not assume the last row
-   is the oldest.
-3. Call again with the same `from_time` and `query`, and `to_time` = that minimum,
-   copied verbatim.
-4. Stop when a call returns fewer rows than `page_size`, or the answer is settled. When
-   `total_count=unknown` this short page is the only end signal.
+`sort` is `newest_first` (default) or `oldest_first`; page either with the cursor.
 
-Timestamps are RFC3339 UTC with **millisecond** precision. Copy the cell exactly —
-truncating to whole seconds re-reads or skips rows within that second.
+Without a cursor, narrow `to_time` to the **minimum** `timestamp` of the page, copied verbatim
+(RFC3339 UTC with **millisecond** precision; the window is half-open,
+`from_time <= timestamp < to_time`). That can skip rows of a cluster the scan had not reached,
+and rows sharing that millisecond, so use the cursor for any exhaustive read. When
+`total_count=unknown`, a page shorter than `page_size` is the only end signal.
 
-> [!IMPORTANT]
-> **A paged scan is a sample, not a census.** Rows are ordered
-> `toStartOfHour(timestamp) DESC, cluster DESC, timestamp DESC` — hour-bucket first, then
-> cluster. When one hour holds more matching rows than `page_size` across several
-> clusters, advancing `to_time` can skip rows in a cluster the scan hadn't reached. To
-> read exhaustively, pin `clusters` to a single cluster and use a large `page_size`.
-> Otherwise prefer a bigger `page_size` over more pages, and `analyze-logs` over
-> pagination for anything aggregate.
+Prefer a bigger `page_size` (up to 200) over more pages, and `analyze-logs` over pagination
+for anything aggregate. A cell over 2048 bytes is cut and ends `…[+N bytes]`; the response
+stops at 256 KB with `truncated=true`, so list fewer `required_fields` to fit more rows.
 
 ### `is_free_search`
 
@@ -331,8 +326,8 @@ the top-N cap.
 8. `value_operation` is `row_count`, not `count`.
 9. `analyze-logs` for counts and trends; `search-logs` only to read messages. Never
    paginate to compute an aggregate.
-10. Page by narrowing `to_time` to the **minimum** timestamp returned; there is no offset.
-    Treat multi-cluster paged scans as samples unless you pin one cluster.
+10. Page with `cursor=<next_cursor>` and the same arguments; there is no offset. A `to_time`
+    page can skip rows across clusters.
 11. For "top / most common errors" group by `pattern` with a `query` filter, never by `body`
     (every raw body is unique). `pattern` is group-by only.
 12. Hand the user the result's `ui_url` verbatim so they can open the same query; never build
