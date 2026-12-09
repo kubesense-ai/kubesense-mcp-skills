@@ -19,10 +19,10 @@ skill for the tool layer they share.
 | **kubesense-sql** | Raw ClickHouse SQL over logs and traces — joins, CTEs, window functions |
 | **kubesense-spl** | SPL — the piped log query language, and its inverted field contract |
 | **kubesense-infra** | Clusters, nodes, pods, workloads, infra failures, recent deploys |
-| **kubesense-alerts** | List/investigate/create alerts, generate import JSON, migrate Datadog monitors |
+| **kubesense-alerts** | List/investigate/create/edit alerts, generate import JSON, migrate Datadog monitors |
 | **kubesense-dashboards** | Create or edit dashboards, or generate preset JSON to import |
 | **kubesense-slo** | SLOs: error budgets, burn-rate alerting, Datadog SLO migration |
-| **kubesense-log-pipelines** | List/read/create/edit log pipelines — ingestion-time parse, mask, drop, enrich |
+| **kubesense-log-pipelines** | List/read/test/create/edit log pipelines — ingestion-time parse, mask, drop, enrich |
 
 ## Install
 

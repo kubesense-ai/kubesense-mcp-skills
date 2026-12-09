@@ -43,10 +43,10 @@ Observability skills for KubeSense, grouped by telemetry surface.
 | "how is my RDS / EC2 / Azure VM / Atlas cluster doing" | kubesense-metrics |
 | "which cloud accounts are connected / why is my AWS dashboard empty" | kubesense-metrics (`list-cloud-integrations`) |
 | "what's running / why is this pod restarting / what changed" | kubesense-infra |
-| "alert me when… / what's firing / convert this Datadog monitor" | kubesense-alerts |
+| "alert me when… / change this alert rule / what's firing / convert this Datadog monitor" | kubesense-alerts |
 | "build me a dashboard" | kubesense-dashboards |
 | "track an SLO / error budget / port a Datadog SLO" | kubesense-slo |
-| "parse / mask / drop / enrich logs at ingestion", "create or edit a log pipeline" | kubesense-log-pipelines |
+| "parse / mask / drop / enrich logs at ingestion", "create, edit or test a log pipeline" | kubesense-log-pipelines |
 | a query needing a join, CTE, or window function | kubesense-sql |
 | "search the logs with a pipeline" / SPL tab | kubesense-spl |
 | "this alert fired — what's wrong?" | kubesense-alerts, then kubesense-infra |
