@@ -247,8 +247,9 @@ Set `selectedMode` to the signal. Omitting it makes the sub-query a metrics quer
   "from_time": "2026-10-20T10:00:00Z",
   "to_time": "2026-10-20T11:00:00Z",
   "query_type": "instant",
-  "queries": {
-    "A": {
+  "queries": [
+    {
+      "label": "A",
       "selectedMode": "rum_view",
       "application_type": "browser",
       "query": "browser_name:Chrome",
@@ -258,7 +259,7 @@ Set `selectedMode` to the signal. Omitting it makes the sub-query a metrics quer
       "sort_direction": "DESC",
       "limit": 10
     }
-  }
+  ]
 }
 ```
 
@@ -269,15 +270,16 @@ Set `selectedMode` to the signal. Omitting it makes the sub-query a metrics quer
   "from_time": "2026-10-20T00:00:00Z",
   "to_time": "2026-10-21T00:00:00Z",
   "query_type": "range",
-  "queries": {
-    "A": {
+  "queries": [
+    {
+      "label": "A",
       "selectedMode": "rum_error",
       "application_type": "browser",
       "query": "severity:crash env:production",
       "group_by_fields": [ { "field": "error_type", "is_attribute": false } ],
       "value_operation": "row_count"
     }
-  }
+  ]
 }
 ```
 
@@ -288,11 +290,22 @@ Set `selectedMode` to the signal. Omitting it makes the sub-query a metrics quer
   "from_time": "2026-10-20T10:00:00Z",
   "to_time": "2026-10-20T11:00:00Z",
   "query_type": "instant",
-  "queries": {
-    "A": { "selectedMode": "rum_session", "application_type": "browser", "value_operation": "row_count" },
-    "B": { "selectedMode": "rum_session", "application_type": "browser", "query": "error_count>0", "value_operation": "row_count" },
-    "C": { "query_type": "formula", "expression": "(B/A)*100" }
-  }
+  "queries": [
+    {
+      "label": "A",
+      "selectedMode": "rum_session",
+      "application_type": "browser",
+      "value_operation": "row_count"
+    },
+    {
+      "label": "B",
+      "selectedMode": "rum_session",
+      "application_type": "browser",
+      "query": "error_count>0",
+      "value_operation": "row_count"
+    },
+    { "label": "C", "selectedMode": "formula", "expression": "(B/A)*100" }
+  ]
 }
 ```
 

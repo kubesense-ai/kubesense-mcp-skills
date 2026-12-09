@@ -511,16 +511,21 @@ way to get a ratio, error rate, or percentage.
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "instant",
-  "queries": {
-    "A": { "selectedMode": "traces", "value_operation": "row_count" },
-    "B": { "selectedMode": "traces", "query": "status:error", "value_operation": "row_count" },
-    "C": { "query_type": "formula", "expression": "(B/A)*100" }
-  }
+  "queries": [
+    { "label": "A", "selectedMode": "traces", "value_operation": "row_count" },
+    {
+      "label": "B",
+      "selectedMode": "traces",
+      "query": "status:error",
+      "value_operation": "row_count"
+    },
+    { "label": "C", "selectedMode": "formula", "expression": "(B/A)*100" }
+  ]
 }
 ```
 
-Queries are keyed by single-letter labels. Formula entries use
-`"query_type": "formula"` with an `expression` referencing other labels. See
+`queries` is an array; each entry has its own `label`. Formula entries use
+`"selectedMode": "formula"` with an `expression` referencing other labels. See
 **[references/multi-query.md](./references/multi-query.md)** for cross-signal examples.
 
 ## Reading the Output
