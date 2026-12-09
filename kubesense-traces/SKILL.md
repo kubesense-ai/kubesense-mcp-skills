@@ -194,22 +194,15 @@ aligned `values` array per series; for `instant`, one scalar `value` per series.
 Same input shape as `search-logs`. Output is TSV with a
 `# total_count=<N> is_free_search=<bool>` header.
 
-### Pagination — and its hard limit
+### Pagination: follow `next_cursor`
 
-Page by narrowing `to_time` to the **minimum `start_timestamp`** returned (not
-`timestamp`, which is the span's *end* time; `start_timestamp` is the sort and filter
-key). The window is half-open, so the cursor row is not repeated.
+Follow the cursor as described in [Pagination](../kubesense-mcp/SKILL.md#pagination).
+`sort` is `newest_first` (default), `oldest_first`, `slowest_first` or `fastest_first`; the
+last two order by duration, which finds the exact slowest spans. An unknown value is refused.
 
-> [!WARNING]
-> **Exhaustive paging is not achievable for traces.** Rows are ordered
-> `toStartOfHour(start_timestamp) DESC, observation_point DESC, cluster DESC,
-> start_timestamp DESC`. Both `observation_point` **and** `cluster` outrank the timestamp,
-> so pinning `clusters` alone is not enough — spans at other observation points in the
-> same hour get skipped. And `observation_point` **is not in the trace field catalog**, so
-> the `query` cannot pin it (`observation_point:s-app` is rejected as an unknown field).
->
-> Practical consequences: keep the window short enough that `total_count` fits in one
-> page, or use `analyze-traces`. Treat any paged trace scan as a sample.
+The no-cursor `to_time` fallback works only under `newest_first`, on the **minimum
+`timestamp`** (the span's start time). Prefer `analyze-traces` over paging whenever the
+answer is a number. A cell over 2048 bytes is cut and ends `…[+N bytes]`.
 
 Touching `duration_ms`, `trace_id`, `span_id`, or any attribute sets `is_free_search` and
 routes to the raw table — slower, no rollups.
@@ -229,7 +222,13 @@ The span tree for one request. Start here when investigating a failing or slow r
 
 `trace_id`, `from_time`, `to_time` are all **required**. The window must *contain* the
 trace's `start_timestamp` — traces are time-partitioned, so a window that misses it finds
-nothing. Use ~10 minutes either side. `max_spans` defaults to 200, max 500.
+nothing. Use ~10 minutes either side; a miss is retried once with the window widened by
+24 hours each side, and the header says `window_widened=true`. `max_spans` defaults to 200,
+max 500; when it cuts a trace, error spans and their ancestors are kept first.
+
+A cluster-bound service account does not see spans from clusters outside its binding: they
+are dropped, their visible children are promoted, and the header reads `hidden_spans=N`.
+Human callers see every cluster.
 
 > [!NOTE]
 > Key on `trace_id`, not a span's `kuid`. One trace has many spans; they all share the

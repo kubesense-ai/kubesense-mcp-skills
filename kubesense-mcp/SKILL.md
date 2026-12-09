@@ -60,12 +60,12 @@ Liveness: `GET /mcp_health`. To confirm *who* you are authenticated as, call
 | `rum` | `search-rum`, `analyze-*` and `execute-sql` over `rum_*` signals |
 | `llm` | `search-llm-traces`, `analyze-llm-traces`, `get-fields` with `signal: "llm"` |
 | `infrastructure` | `list-clusters`, `list-nodes`, `get-node-detail`, `list-pods`, `get-pod-detail`, `get-infra-issues`, `get-recent-changes`, `list-cloud-integrations`, `get-available-metrics`, `get-metric-labels`, `analyze-metrics`, `events` queries |
-| `alerts` | `list-alerts`, `list-active-alerts`, `list-alert-rules`, `get-alert-details`, `get-alert-history`, `list-notification-channels`, `create-alert` (write) |
-| `dashboard` | `list-dashboards`, `get-dashboard-details`, `create-dashboard` and `update-dashboard` (write); `run-dashboard-panel` checks the modules of the panel's own signal |
+| `alerts` | `list-alerts`, `list-active-alerts`, `list-alert-rules`, `get-alert-details`, `get-alert-history`, `list-notification-channels`, `validate-alert-json` previews, `create-alert` and `update-alert` (write) |
+| `dashboard` | `list-dashboards`, `get-dashboard-details`, `validate-dashboard-json` previews, `create-dashboard` and `update-dashboard` (write); `run-dashboard-panel` checks the modules of the panel's own signal |
 | `synthetics` | the `synthetics-*` tools; `run-monitor` and `run-suite` need write |
 | `ai_chat` | `synthetics-explain-failure`, on top of `synthetics` |
-| `ai_investigations` | `find-investigation-for-alert` |
-| `log_rule_group` | the log-pipeline tools; `create-log-pipeline` and `update-log-pipeline` need write |
+| `ai_investigations` | `find-investigation-for-alert`, `get-investigation`; `start-investigation` needs write |
+| `log_rule_group` | the log-pipeline tools, `test-log-pipeline` included; `create-log-pipeline` and `update-log-pipeline` need write |
 
 `analyze-telemetry` resolves every module its sub-queries touch.
 
@@ -79,22 +79,22 @@ can grant it. Do not retry or route around it with another tool.
 
 When a tool returns a header like `total_count=<real> returned=<n> truncated=<bool>`, report
 `total_count` as the size of the set and `returned` as what you actually saw. `truncated=true`
-means more exist than were returned: raise `limit` or narrow the filter before drawing a
-conclusion from the list. `get-recent-changes`, `get-infra-issues` and `list-issues` have no
+means more exist than were returned: raise `limit` (list pages are capped at 200), page, or
+narrow the filter before drawing a conclusion from the list. `get-recent-changes`, `get-infra-issues` and `list-issues` have no
 total, only `returned=<n> truncated=<bool>`.
 
 Set `MCP_LOG_LEVEL=debug` server-side to log per-call argument payloads without raising
 the global log level.
 
-## Tools (48)
+## Tools
 
 **Discovery — call before querying**
 
 | Tool | Returns |
 |---|---|
-| `get-fields` | Field catalog for one `signal` (`logs`, `traces`, `events`, or a RUM signal: `rum_session`, `rum_view`, `rum_action`, `rum_error`, `rum_resource`, `rum_long_task`, or `llm`) in a window |
-| `get-available-metrics` | Metric names |
-| `get-metric-labels` | Label names on one metric |
+| `get-fields` | Field catalog for one `signal` (`logs`, `traces`, `events`, or a RUM signal: `rum_session`, `rum_view`, `rum_action`, `rum_error`, `rum_resource`, `rum_long_task`, or `llm`). The window is optional (default last hour). `values_for=<field>` returns that field's top values with counts instead (`limit` default 20, max 100; optional `query`; not for `llm`). `limit` caps attribute keys only, never columns |
+| `get-available-metrics` | Metric names, at most `limit` (default 200, max 5000) |
+| `get-metric-labels` | Label names on one metric; with `label`, that label's values |
 
 RUM data (browser and mobile sessions, views, actions, errors, resources, long tasks) is
 aggregated through `analyze-telemetry` and read as raw rows through `search-rum`; there is
@@ -107,16 +107,16 @@ output. Use `get-fields`.
 
 | Tool | Returns |
 |---|---|
-| `search-logs` | Raw log rows (default 10), each with `timestamp`, `body`, `type`, `service`, `namespace`, `domain`, `instance`, `container` unless `required_fields` says otherwise (`uid` only when listed) |
-| `search-traces` | Raw span rows (default 10) |
+| `search-logs` | Raw log rows (default 10, max 200; paged with `cursor`, ordered by `sort`), each with `timestamp`, `body`, `type`, `service`, `namespace`, `domain`, `instance`, `container` unless `required_fields` says otherwise (`uid` only when listed) |
+| `search-traces` | Raw span rows (default 10, max 200; `cursor`, `sort` incl. `slowest_first`) |
 | `search-rum` | Raw RUM rows for one `rum_<type>` signal and one `application_type` (default 10, max 200), paged with `next_cursor` |
 | `search-llm-traces` | Raw LLM traces (`level: "trace"`, default) or spans (`level: "span"`), KQL `query`, paged with `next_cursor`. See [kubesense-llm](../kubesense-llm/SKILL.md) |
 | `analyze-logs` | Aggregated log series |
 | `analyze-traces` | Aggregated span series |
 | `analyze-llm-traces` | Tokens, cost and latency of LLM spans (counts, sums, averages, percentiles, error rate), grouped by model, user, session and more. See [kubesense-llm](../kubesense-llm/SKILL.md) |
-| `analyze-metrics` | PromQL result |
-| `analyze-telemetry` | Multiple queries + formulas in one call; sub-queries may be logs, traces, metrics, events or RUM (`selectedMode: rum_<type>` plus `application_type`) |
-| `get-distributed-trace` | Full span tree for one `trace_id` |
+| `analyze-metrics` | PromQL result; `limit` caps series (default 100, max 1000), `step_seconds` sets the step |
+| `analyze-telemetry` | Multiple queries + formulas in one call; sub-queries may be logs, traces, metrics, events or RUM (`selectedMode: rum_<type>` plus `application_type`). `limit` caps series per query (range default 20, max 100; instant default 100, max 1000) |
+| `get-distributed-trace` | Full span tree for one `trace_id`; spans in clusters a bound service account cannot see are dropped (`hidden_spans`) |
 | `get-service-map` | Service-to-service dependency graph (callers, callees, blast radius), as a `## call tree` plus nodes and edges TSV; optionally with Kafka producer/consumer topology. Optional KQL `query` over `namespace`, `workload`, `protocol_type`, `source` and `status` (the connection status, `ok`/`error`), e.g. `namespace:payments status:error` |
 | `execute-sql` | Rows from a raw ClickHouse SELECT over logs or traces |
 | `validate-sql` | Dry-run verdict for a SQL query, plus the SQL that would run |
@@ -137,8 +137,8 @@ query is broken before it is run. See [kubesense-spl](../kubesense-spl/SKILL.md)
 
 **Inventory** — see [kubesense-infra](../kubesense-infra/SKILL.md)
 
-`list-clusters` · `list-nodes` · `get-node-detail` · `list-pods` · `get-pod-detail` ·
-`list-workloads` · `get-workload-detail` · `list-issues` · `get-infra-issues` ·
+`list-clusters` · `list-nodes` · `get-node-detail` · `list-pods` · `get-pod-detail` (events included; `uid` alone finds a pod) ·
+`list-workloads` · `get-workload-detail` · `list-issues` · `get-infra-issues` (`pod` or `node` scopes it) ·
 `get-recent-changes` · `get-service-map` (dependency graph; see [Choosing a Tool](#choosing-a-tool))
 
 **Cloud inventory** — see [kubesense-metrics](../kubesense-metrics/SKILL.md)
@@ -153,8 +153,15 @@ report it. Call it before any cloud metric query: it gives the real `provider`,
 **Alerts** — see [kubesense-alerts](../kubesense-alerts/SKILL.md)
 
 `list-alerts` (external Alertmanager) · `list-active-alerts` (native store, firing) ·
-`list-alert-rules` (rule definitions) · `get-alert-details` · `get-alert-history` ·
-`list-notification-channels` · `find-investigation-for-alert`
+`list-alert-rules` (rule definitions) · `get-alert-details` (returns the `updated_at` that `update-alert` needs) · `get-alert-history` ·
+`list-notification-channels` · `find-investigation-for-alert` · `get-investigation` ·
+`start-investigation` (write: a background AI root-cause run; takes `alert_rule_id` and `fingerprint`; returns a run already going with `already_running=true`)
+
+**Synthetics** — `synthetics-list-monitors` · `synthetics-get-monitor-status` ·
+`synthetics-list-incidents` · `synthetics-explain-failure` · `synthetics-list-suites` ·
+`synthetics-suite-status` (`suite_id`, plus `batch_id` to read one CI batch) ·
+`synthetics-run-monitor` (write) · `synthetics-run-suite` (write; a batch already queued or
+running is returned with `already_running=true` instead of starting another)
 
 **Dashboards** — see [kubesense-dashboards](../kubesense-dashboards/SKILL.md)
 
@@ -163,7 +170,7 @@ report it. Call it before any cloud metric query: it gives the real `provider`,
 is the rows shown, so a `limit` no longer hides the real count) · `get-dashboard-details` (each panel's queries, plus its
 `panel_id`, `panel_version` and `variables_used`, the `tab_id`, `sub_grid_id` and `position`
 address, and the `preset_version` that `update-dashboard` needs, and
-`tab_title` and the tab list on a tabbed dashboard; `raw=true` adds the whole stored preset)
+`tab_title` and the tab list on a tabbed dashboard; `panel_id` / `tab_id` narrow the panels and `summary=true` gives one line per panel; `raw=true` adds the whole stored preset, and then the panels table is that summary: read one panel's full queries by its `panel_id`)
 · `run-dashboard-panel` (runs one saved panel and returns its data)
 
 To show what a panel says, call `run-dashboard-panel` with the panel's `panel_id` from
@@ -201,9 +208,9 @@ dropped too when the dashboard has no such variable. Off a dashboard it is plain
 
 **Log pipelines** — see [kubesense-log-pipelines](../kubesense-log-pipelines/SKILL.md)
 
-`list-log-pipelines` (chain order; `id`, `enabled`, `source`, `inputs`, `updated_at`,
+`list-log-pipelines` (chain order; `id`, `enabled`, `source`, `inputs`, `rule_count`, `rule_types`, `updated_at`,
 `can_edit`) · `get-log-pipeline` (one pipeline with its rules, and the `updated_at` that
-`update-log-pipeline` needs)
+`update-log-pipeline` needs) · `test-log-pipeline` (read-only: runs rules over up to 20 sample logs, nothing saved)
 
 Log pipelines transform logs as they are ingested, so a write changes every matching log
 that arrives afterwards and cannot be undone for those logs. There is no delete tool, and no
@@ -211,37 +218,47 @@ write tool can delete a pipeline or a rule.
 
 **Identity**
 
-`get-current-user` — returns `username`, `name`, `email`, `role`, `auth_type`. Note
+`get-current-user` — returns `username`, `name`, `email`, `auth_type`. Note
 `username` and `email` are frequently **different**; ownership fields such as
-`list-alert-rules`' `created_by` match on **username**.
+`list-alert-rules`' `created_by` match on **username**. `include_permissions=true` adds
+`role`, `modules` (what each module lets the caller read or write) and `accessible_clusters`
+(the clusters every cluster argument accepts).
 
-**Validation — checks a document, stores nothing**
+**Validation and previews — read-only, no approval, stores nothing**
 
 `validate-alert-json` · `validate-dashboard-json`
 
-Both take a `document` (a JSON object, or a string containing one) and report every
-schema problem at once as `path` / `rule` / `message`, where `path` is a JSON Pointer to
-the value to fix. Read-only and free to call repeatedly. Run whatever you assembled by
-hand through the matching one before creating it or handing it over.
+With a `document` (a JSON object, or a string containing one) each reports every schema
+problem at once as `path` / `rule` / `message`, where `path` is a JSON Pointer to the value to
+fix. They also preview the write tools: **validate, then write once**. The validate call needs
+no approval, the write call needs one. What to send for each write tool is in
+[kubesense-alerts](../kubesense-alerts/SKILL.md#preview-a-write-with-validate-alert-json) and
+[kubesense-dashboards](../kubesense-dashboards/SKILL.md#always-validate-before-you-finish).
 
 **Write — mutates state**
 
-`create-alert` · `create-dashboard` · `update-dashboard` · `create-log-pipeline` · `update-log-pipeline`
+`create-alert` · `update-alert` · `create-dashboard` · `update-dashboard` · `create-log-pipeline` · `update-log-pipeline`
 
 All are annotated `readOnlyHint: false` and `destructiveHint: true`, so Codex and VS Code
 ask the user before each call, and carry `_meta["anthropic/requiresUserInteraction"]`, so
-Claude Code asks too, even in auto mode (it denies them in `dontAsk` mode). State exactly what you are about to create or change before calling. `update-dashboard` edits a dashboard by id: read it
-with `get-dashboard-details` first, and prefer `panel_operations` over a whole `preset`.
-Address a panel by its `panel_id` (with an optional `panel_version`) when you have one. Then
-no `preset_version` is needed. Otherwise each panel operation uses the address and, on a
-tabbed dashboard, needs `tab_id`. A whole `preset` must keep its `tabs` key, and preset JSON
-never carries panel ids. Each validates against the same schema as the tool above and
-refuses with the same findings, so validating first turns a refusal into a fix.
+Claude Code asks too, even in auto mode (it denies them in `dontAsk` mode). State exactly what you are about to create or change before calling.
 
-`create-log-pipeline` and `update-log-pipeline` have no validate tool and no preview: read
-[kubesense-log-pipelines](../kubesense-log-pipelines/SKILL.md) and show the user the exact
-pipeline before calling either. `update-log-pipeline` needs the `updated_at` from
-`get-log-pipeline`.
+- Each takes a version token from the matching read and refuses a stale one: `update-alert`
+  needs `expected_updated_at` (from `get-alert-details`), `update-dashboard` needs
+  `preset_version` for a whole `preset` or position-addressed `panel_operations` (from
+  `get-dashboard-details`), and `update-log-pipeline` needs `updated_at` for every change
+  (from `get-log-pipeline`). On a stale-version error, read again; never retry blind.
+- A name that is already taken is refused: `create-alert` for an enabled rule's name,
+  `create-dashboard` for one of your own dashboards (`allow_duplicate_name` bypasses it).
+- `update-dashboard` edits a dashboard by id: read it with `get-dashboard-details` first, and
+  prefer `panel_operations` over a whole `preset`. Address a panel by its `panel_id` (with an
+  optional `panel_version`) when you have one. A whole `preset` must keep its `tabs` key, and
+  preset JSON never carries panel ids.
+- A read-only role or a missing user is refused as a tool error. Report it to the user and do
+  not retry.
+- `create-log-pipeline` and `update-log-pipeline` change live ingestion: run
+  `test-log-pipeline` on sample logs and show the user the exact pipeline before calling
+  either. Read [kubesense-log-pipelines](../kubesense-log-pipelines/SKILL.md).
 
 Say "domain" to users for what the API calls a `cluster`; tool names, field names and `type` values stay as they are.
 
@@ -419,11 +436,12 @@ with a hint naming the argument to use, before anything runs. To translate an ol
 
 **Dependencies go to `get-service-map`, not `analyze-traces`.** Grouping spans by caller and
 callee only approximates the network-view edges, stops at a 100-group cap, and cannot produce
-the logical view or the Kafka (DSM) layer. Pass a `workload` + `namespace` focus with a
+the logical view or the Kafka (DSM) layer. Pass a `workload` focus (`namespace` may be left out when that name exists in exactly one
+namespace on the map; otherwise the call lists them) with a
 `direction` (`downstream`, `upstream` or `both`) and a `depth` (1-5). `view=network` shows every
 observed TCP hop, load balancers and proxies included; `view=logical` shows service-to-service
 calls via propagated trace context, so uninstrumented hops vanish. `layers` defaults to `apm` on both
-views; `layers=apm,dsm` opts in to Kafka produce/consume topology (logical only); `limit` applies
+views; `layers=apm,dsm` (or `["apm","dsm"]`) opts in to Kafka produce/consume topology (logical only); `limit` applies
 to each layer separately, so Kafka edges never push APM edges out. Always scope the call: with no
 `workload` focus and no `namespaces`/`workloads` filter the map is just the first `limit` edges
 ordered by issues then name (the tool prints a `# note:` when it cuts one off), so pass
@@ -468,11 +486,11 @@ edges. The Data Streams layer reads only the namespace and workload filters, inc
 excludes alike, and ignores the other filters. For span fields or attributes use `analyze-traces`.
 
 **Aggregate with `analyze-*`, don't paginate `search-*`.** Reading raw rows to compute a
-count is slower, costs far more tokens, and — because paged scans are ordered
-hour-bucket-first across clusters — is not even guaranteed complete.
+count is slower and costs far more tokens.
 
-`query_type` on every `analyze-*`: `range` = time series (trends), `instant` = one value
-per series (totals, current state, top-N).
+`query_type` on `analyze-logs`, `analyze-traces`, `analyze-metrics` and `analyze-telemetry`
+defaults to `range` = time series (trends); `instant` = one value per series (totals,
+current state, top-N). `analyze-llm-traces` still requires it.
 
 Time ranges are RFC3339 (`2026-07-30T10:00:00Z`). Start narrow (15–30 min) and widen.
 Discovery tools default to the last hour; inventory tools too.
@@ -487,16 +505,21 @@ way to get a ratio, error rate, or percentage.
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "instant",
-  "queries": {
-    "A": { "selectedMode": "traces", "value_operation": "row_count" },
-    "B": { "selectedMode": "traces", "query": "status:error", "value_operation": "row_count" },
-    "C": { "query_type": "formula", "expression": "(B/A)*100" }
-  }
+  "queries": [
+    { "label": "A", "selectedMode": "traces", "value_operation": "row_count" },
+    {
+      "label": "B",
+      "selectedMode": "traces",
+      "query": "status:error",
+      "value_operation": "row_count"
+    },
+    { "label": "C", "selectedMode": "formula", "expression": "(B/A)*100" }
+  ]
 }
 ```
 
-Queries are keyed by single-letter labels. Formula entries use
-`"query_type": "formula"` with an `expression` referencing other labels. See
+`queries` is an array; each entry has its own `label`. Formula entries use
+`"selectedMode": "formula"` with an `expression` referencing other labels. See
 **[references/multi-query.md](./references/multi-query.md)** for cross-signal examples.
 
 ## Reading the Output
@@ -528,8 +551,10 @@ chat UI the call also renders the real map inline.
   `timestamps[i]`, `null` = no data in that bucket.
 - `instant`: no `timestamps`; each series carries a single scalar `value`.
 - Every series has `labels`; an unlabelled one (an ungrouped `sum`) has `labels: {}`.
-- `analyze-logs` / `analyze-traces` only: `total_series` / `truncated` report how many
-  non-zero series existed **before** the top-N cap. `analyze-metrics` has no `limit`.
+- `total_series` / `truncated` report how many non-zero series existed **before** the
+  `limit` cap, on every analyze tool; `analyze-telemetry` reports them per query label in
+  `series_meta`. When `truncated=true`, aggregate or narrow instead of reading a partial top-N
+  as the whole.
 - A failed query's `error_message` keeps the reason (`connection refused`, `i/o timeout`)
   but not the metrics store's internal address, which reads `<metrics store>`.
 
@@ -539,30 +564,54 @@ TSV blocks for nested arrays, compact JSON for maps. Empty fields omitted.
 Timestamps are always RFC3339 UTC at millisecond precision — exactly the format
 `from_time`/`to_time` accept, so a cell can be copied straight back as a cursor.
 
+## Caps and Refusals
+
+A refusal is a tool error that names the accepted values or the clusters you may use. Read it
+and correct the call rather than retrying it.
+
+| Situation | Behaviour |
+|---|---|
+| an unknown or misspelled argument name (any tool) | refused, listing the valid argument names |
+| unknown `sort_by` / `sort_direction` (list tools), unknown `kind` (`get-recent-changes`), unknown `provider` (`list-cloud-integrations`) | refused, with the accepted values |
+| `pod` and `node` together on `get-infra-issues` | refused: call once per object |
+| a node or workload name present in several clusters | error listing the clusters: pass `cluster` |
+| a cluster the caller may not use (service account bound to clusters) | error listing the clusters it can; `get-distributed-trace` instead drops those spans (`hidden_spans`); with no `clusters` named, query tools use the bound ones |
+
+Result caps, all reported with `truncated=true` (or `total_series`) when they cut:
+
+| Tool | Cap |
+|---|---|
+| list tools | page of at most 200 rows; `returned` and `truncated` in the header. Exceptions: `list-alerts` max 500, `list-active-alerts` max 1000 |
+| `get-available-metrics` | 200 names by default (max 5000) |
+| `analyze-metrics`, instant `analyze-telemetry` | 100 series by default (max 1000); range `analyze-telemetry` 20 (max 100) |
+| `execute-sql`, `execute-spl` | 1000 rows; cells cut at 2 KB (`max_cell_bytes`, max 1 MB; the output cap is `max(256 KB, 2×max_cell_bytes)`) |
+
 ## Pagination
 
-`search-logs` / `search-traces` have **no `page` or `offset`**. You page by narrowing
-`to_time`; the window is half-open so the cursor row isn't repeated.
+`search-logs` / `search-traces` have **no `page` or `offset`**. The header carries
+`next_cursor`: while it is non-empty, call again with `cursor=<next_cursor>` and the **same**
+`from_time`, `to_time`, `query`, `clusters`, `required_fields`, `sort` and `page_size`. The
+cursor is exact for every sort order and is refused under another query. `sort` is
+`newest_first` (default) or `oldest_first`; traces also take `slowest_first` and
+`fastest_first`.
 
-Take the **minimum** timestamp from the page (`timestamp` for logs, `start_timestamp` for
-traces) and pass it verbatim as the next `to_time`. Copy the millisecond precision exactly.
+Without a cursor, narrow `to_time` to the page's **minimum** `timestamp`, copied verbatim.
+That can skip rows, so use the cursor for any exhaustive read.
 
 `search-logs` counts can time out (about 15 s each). The rows still come back, and the header
 reads `total_count=unknown … counts_timed_out=true`. The header also has
 `unknown_level_count`, the rows whose level could not be parsed: when it is large,
 `error_count` understates errors, so check body tokens. With no total, a full page proves nothing:
-keep paging until a page returns fewer rows than `page_size`, and tell the user the totals
-are unknown.
+keep paging until `next_cursor` is empty, and tell the user the totals are unknown.
 
-`search-rum` and `search-llm-traces` are the exception: each returns a `next_cursor`, a page token bound to the query, that you pass back with the same query arguments. See
+`search-rum` and `search-llm-traces` also return a `next_cursor`, a page token bound to the query, that you pass back with the same query arguments. See
 [kubesense-rum](../kubesense-rum/SKILL.md#search-rum) and
 [kubesense-llm](../kubesense-llm/SKILL.md#search-llm-traces).
 
 Inventory and alert tools *do* paginate conventionally, with `page`/`page_size` (default
-50) or `limit`/`offset`.
+50, capped at 200) or `limit`/`offset`.
 
-See the per-signal skills for the ordering caveats that make exhaustive raw scans
-unreliable — and prefer aggregation whenever the answer is a number.
+Prefer aggregation whenever the answer is a number. Do not drain a large window row by row.
 
 ## Linking to the UI
 
@@ -605,9 +654,10 @@ KubeSense UI, in the header or on each row. It lets the user check your answer.
 9. `analyze-telemetry` + formula for ratios and percentages.
 10. An empty result is not zero — verify names and widen the window before reporting a
     value.
-11. `create-alert` mutates state: say what you're creating, and call
-    `list-notification-channels` first or it will notify nobody.
+11. `create-alert` and `update-alert` mutate state: preview with `validate-alert-json`, say
+    what you're changing, and call `list-notification-channels` first or a new rule will
+    notify nobody.
 12. `create-log-pipeline` and `update-log-pipeline` change every matching log from the next one
-    onward and cannot be undone: confirm the exact pipeline with the user first, and read
+    onward and cannot be undone: run `test-log-pipeline`, confirm the exact pipeline with the user first, and read
     [kubesense-log-pipelines](../kubesense-log-pipelines/SKILL.md). Nothing in the MCP layer
     deletes a log pipeline.

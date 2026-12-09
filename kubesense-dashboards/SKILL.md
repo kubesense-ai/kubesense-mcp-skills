@@ -41,7 +41,21 @@ Both go through the same server-side schema check, so a preset that passes
 ## Always Validate Before You Finish
 
 Call **`validate-dashboard-json`** on the preset before creating it or handing it over.
-It stores nothing, so call it as often as you need.
+It stores nothing and needs no approval, so call it as often as you need. It is also the
+**preview** for every dashboard write: validate first, then write once.
+
+| To preview | Send to `validate-dashboard-json` |
+|---|---|
+| a new dashboard | `document` (the preset) + `name`; also checks the name is free |
+| a copy | `clone_from` + `name`, no `document`; the source must be readable |
+| an edit | `dashboard_id` + `update-dashboard`'s arguments (`panel_operations` or `preset`, `preset_version`, `name`, `description`, `clear_description`) |
+| one panel | `panel` instead of `document`; findings point at `/panel/...` |
+
+An edit preview runs `update-dashboard`'s own checks (access, `preset_version`, KQL, panel
+operations) and reports `notes` and, for `panel_id` edits, the panels' **current**
+`panel_versions`; the new ones exist only after the write. It gives the same verdict the
+write tools give: a Basic or Advanced filter is a finding (rule `legacy_filter`), unless you
+pass `allow_legacy_filters` to check a preset a person will import by hand.
 
 ```
 # valid=false findings=2
@@ -187,9 +201,10 @@ omitted field takes the default; a wrong one can take out its siblings.
 > [!WARNING]
 > **`gridLayout` must have at least as many entries as `panels`.** Panels and layout are
 > matched **positionally by array index**, not by the `i` value. A short top-level
-> `gridLayout` throws a TypeError when the dashboard renders. `validate-dashboard-json` and
-> `create-dashboard` refuse it (rule `grid_layout_covers_panels`); a server built before
-> that rule accepts it, so still check the count. Sub-grid layouts may be shorter. The `i` string
+> `gridLayout` throws a TypeError when the dashboard renders. `create-dashboard` and
+> `update-dashboard` add the missing cells below the existing layout (the result's `notes`
+> say so) and `validate-dashboard-json` warns; JSON you hand over to import is not completed,
+> so write every cell. Sub-grid layouts may be shorter. The `i` string
 > is only used to identify sub-grid rows (via a `sg-` prefix); real exports set it to the
 > index (`"0"`, `"1"`, …).
 
@@ -415,7 +430,8 @@ a query back as read to keep it unchanged. To change the filter, send `kql` with
 `filters`. Send a `legacy` query back unchanged to keep its stored filter.
 
 `validate-dashboard-json` accepts KQL-mode documents. A legacy-format preset still
-validates, with a `legacy_filter` warning; the write tools refuse it.
+validates only with `allow_legacy_filters`, as a `legacy_filter` warning; by default it is a
+finding, because the write tools refuse it.
 
 Host map panels (`selectedMode: "infrastructure"`) are the exception: KQL has no
 infrastructure signal, so they keep their Basic / Advanced filter. See
@@ -658,8 +674,13 @@ validate-dashboard-json  →  valid=true  →  create-dashboard
 ```
 
 `create-dashboard` takes `name`, `preset` (the object, or a JSON string containing it) and
-an optional `description`. It returns the dashboard id and its UI path — quote that path so
-the user can open it.
+an optional `description`. To copy a dashboard, pass `clone_from` (its id from
+`list-dashboards`) with `name` for the copy and no `preset`. It returns the dashboard id;
+refer to the dashboard as `[<name>](dashboard:<dashboard_id>)`, never as a URL.
+
+A dashboard of **yours** with the same `name` is refused, with its id, so you can edit it
+instead; other people's dashboards do not count. Pass `allow_duplicate_name: true` only when
+the user wants a second one.
 
 It is a **write tool**: only call it when the user has clearly asked for a dashboard to be
 created, and say what you are about to create before calling. If it refuses, the response
@@ -677,12 +698,14 @@ list-dashboards  →  get-dashboard-details  →  update-dashboard (panel_operat
 you are about to change, and call it only when the user asked for the change. It needs
 edit access on the dashboard.
 
-`list-dashboards` takes an optional KQL `query` over `name`, `type` (`system` or `user`),
+`list-dashboards` takes `search`, `type`, `limit` (default 50, max 200), `offset` (previous
+offset plus `returned`) and an optional KQL `query` over `name`, `type` (`system` or `user`),
 `integrated`, `created_by`, `owner`, `access` and `public` (e.g. `type:user name:*latency*`),
 ANDed with `search`, `type` and what the caller may see.
 
-`list-dashboards` caps rows at `limit`, but its header `total_count` is the real number of
-matching dashboards; if `truncated=true`, say how many exist and page or narrow by `type`.
+Rows carry `updated_at` and `created_by`, most recently updated first. `total_count` in the
+header is the real number of matching dashboards; if `truncated=true`, say how many exist
+and page with `offset` or narrow by `type`.
 
 **System dashboards are read-only.** `list-dashboards` reports `type`: `system` for a
 dashboard KubeSense ships (one per integration service, such as "AWS RDS Overview" or
@@ -715,8 +738,8 @@ document in place and keeps everything you never saw.
 - `tab_id` and `tab_title` — the tab the panel is on; empty on an untabbed dashboard. The
   response also lists the dashboard's tabs.
 - `preset_version` — pass it back unchanged as `preset_version`. **Required** with
-  `panel_operations` that address panels by position, and optional when every operation
-  uses `panel_id`.
+  `panel_operations` that address panels by position and with a whole `preset`; optional
+  when every operation uses `panel_id`.
 - `rendered_promql` — on a builder-mode metrics query, the PromQL the panel runs (the
   stored `promql` is empty in builder mode), with `$$name` filters expanded to
   `<field>="$name"`. Read-only: it is not part of the stored query,
@@ -748,7 +771,10 @@ Each operation is one of:
 - A call with `panel_id` operations cannot also set `name`, `description` or `preset`. Send
   those in a separate call.
 
-Name-and-position addressing and `preset_version` still work and behave as before.
+Name-and-position addressing and `preset_version` still work and behave as before. The
+result lists `panel_versions`, the new version of each panel you changed, to send back on the
+next edit of it. `update_panel` by `panel_id` also takes `grid_layout`, and may omit `panel`
+to only move or resize.
 
 A panel's address is `tab_id`, `sub_grid_id` and `position`. Add `"sub_grid_id": "<id>"`
 to act inside a row; omit it for the page's top-level panels. On a tabbed dashboard every
@@ -796,15 +822,23 @@ same conversation can use that without reading again.
 (reordering, restructuring rows, variables, and adding, removing, renaming or reordering
 tabs). Read with `get-dashboard-details raw=true`, which adds the full stored `preset`;
 change what you need; run it through `validate-dashboard-json`; send the whole object back
-as `preset`. Anything you leave out is deleted. Pass `preset_version` here too, so a
-concurrent save is refused instead of overwritten.
+as `preset`. Anything you leave out is deleted. `preset_version` is **required** here: a
+replace without it is refused, because it would silently overwrite an edit made since you
+read the dashboard.
 
 On a tabbed dashboard the preset you send **must keep the `tabs` key**. A preset with no
 `tabs` key over a tabbed dashboard looks like an old client that would drop the tabs, so
 the server refuses it with 409. Moving a panel to another tab is also a rewrite: take it
 out of one tab's `panels` and `gridLayout` and append it to the other's.
 
-A `name`- or `description`-only update needs neither.
+A `name`- or `description`-only update needs neither. `clear_description: true` removes the
+description; an empty `description` keeps it, and a title cannot be cleared.
+
+**Reading a large dashboard.** `get-dashboard-details` takes `panel_id` or `tab_id` to return
+only those panels (`panel_count` still counts all) and `summary: true` for one line per
+panel instead of the full queries. `raw: true` returns the whole preset and, with it, the
+panels table is that summary; pass `summary: false` to get both. Read the full JSON of one
+panel with its `panel_id`.
 
 ### Running a panel
 
@@ -821,7 +855,10 @@ A `name`- or `description`-only update needs neither.
   and an empty `values` list means All. A name the dashboard does not define is an error that
   lists the valid ones. `variables_used` on the panel row shows which variables matter.
 - `from_time` and `to_time` are RFC3339. They apply only when the panel has no `time_frame`
-  of its own. The default is the last hour.
+  of its own. The default is the last hour. `timezone` (IANA name, default UTC) sets where
+  `week_to_date`, `month_to_date`, `previous_week` and `previous_month` boundaries fall.
+- A name that matches several panels returns the candidates with their `panel_id`: retry
+  with one.
 
 Without a `panel_id`, give `dashboard_id` plus the panel's name (`panel`) or its `tab_id`,
 `sub_grid_id` and `position`, not both. Those inputs still work.

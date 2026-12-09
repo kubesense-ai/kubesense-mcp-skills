@@ -20,18 +20,24 @@ For one aggregation over one datasource, use `analyze-logs` / `analyze-traces` /
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "range",
-  "queries": {
-    "A": { "selectedMode": "traces", "query": "status:error", "value_operation": "row_count" },
-    "B": { "selectedMode": "traces", "value_operation": "row_count" },
-    "C": { "query_type": "formula", "expression": "(A/B)*100" }
-  }
+  "queries": [
+    {
+      "label": "A",
+      "selectedMode": "traces",
+      "query": "status:error",
+      "value_operation": "row_count"
+    },
+    { "label": "B", "selectedMode": "traces", "value_operation": "row_count" },
+    { "label": "C", "selectedMode": "formula", "expression": "(A/B)*100" }
+  ]
 }
 ```
 
-Top-level `from_time`, `to_time`, `query_type`, and `queries` are all required. The
-top-level `query_type` is `range` or `instant` and applies to every sub-query.
+`from_time`, `to_time` and `queries` are required. `query_type` is `range` (the default) or
+`instant` and applies to every sub-query.
 
-Query keys are single-letter labels: `A`, `B`, `C`, …
+`queries` is an **array**. Each entry carries its own `label` (`A`, `B`, `C`, …); results and
+formulas are keyed by it, so labels must be unique. A missing label defaults by position.
 
 ## Discriminators — get these exactly right
 
@@ -42,13 +48,11 @@ Query keys are single-letter labels: `A`, `B`, `C`, …
 | events | `"selectedMode": "events"` (custom events: GitHub, CI, deploys; fields from `get-fields` with `signal: "events"`) |
 | rum | `"selectedMode": "rum_session"`, `"rum_view"`, `"rum_action"`, `"rum_error"`, `"rum_resource"` or `"rum_long_task"`, plus a required `"application_type"` (`"browser"` or `"mobile"`); fields from `get-fields` with the same signal; see [kubesense-rum](../../kubesense-rum/SKILL.md) |
 | metrics | `"selectedMode": "metrics"` |
-| formula | `"query_type": "formula"` (or `"queryType": "formula"`) |
+| formula | `"selectedMode": "formula"` |
 
 > [!WARNING]
-> **A formula is identified by `query_type`, not `selectedMode`.** And there is no
-> `datasource` field — the tool's own description shows
-> `{"datasource": "formula", "expression": "(A/B)*100"}`, which is **wrong**; `datasource`
-> is never read.
+> **A formula is `"selectedMode": "formula"` plus an `expression`.** There is no
+> `datasource` field; `{"datasource": "formula", ...}` is never read.
 >
 > **The RUM event type is in `selectedMode`**, as `rum_view`. A dashboard panel stores the
 > same query as `selectedMode: "rum"` plus `rumEventType: "view"` (the application type is
@@ -89,10 +93,10 @@ for trace identity. See [field-catalog.md](./field-catalog.md).
 
 ### Formula
 
-`query_type` and `expression` required.
+`selectedMode: "formula"` and `expression` required.
 
 ```json
-{ "query_type": "formula", "expression": "(A/B)*100" }
+{ "label": "C", "selectedMode": "formula", "expression": "(A/B)*100" }
 ```
 
 Expressions reference other labels in the **same** request. Arithmetic: `+ - * /` and
@@ -117,20 +121,22 @@ Either group both, or group neither.
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "range",
-  "queries": {
-    "A": {
+  "queries": [
+    {
+      "label": "A",
       "selectedMode": "traces",
       "query": "status:error",
       "group_by_fields": [ { "field": "workload", "is_attribute": false } ],
       "value_operation": "row_count"
     },
-    "B": {
+    {
+      "label": "B",
       "selectedMode": "traces",
       "group_by_fields": [ { "field": "workload", "is_attribute": false } ],
       "value_operation": "row_count"
     },
-    "C": { "query_type": "formula", "expression": "(A/B)*100" }
-  }
+    { "label": "C", "selectedMode": "formula", "expression": "(A/B)*100" }
+  ]
 }
 ```
 
@@ -141,11 +147,11 @@ Either group both, or group neither.
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "instant",
-  "queries": {
-    "A": { "selectedMode": "logs", "query": "type:ERROR", "value_operation": "row_count" },
-    "B": { "selectedMode": "logs", "value_operation": "row_count" },
-    "C": { "query_type": "formula", "expression": "(A/B)*100" }
-  }
+  "queries": [
+    { "label": "A", "selectedMode": "logs", "query": "type:ERROR", "value_operation": "row_count" },
+    { "label": "B", "selectedMode": "logs", "value_operation": "row_count" },
+    { "label": "C", "selectedMode": "formula", "expression": "(A/B)*100" }
+  ]
 }
 ```
 
@@ -156,21 +162,23 @@ Either group both, or group neither.
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "range",
-  "queries": {
-    "A": {
+  "queries": [
+    {
+      "label": "A",
       "selectedMode": "traces",
       "query": "protocol:HTTP status_code:5??",
       "group_by_fields": [ { "field": "service", "is_attribute": false } ],
       "value_operation": "row_count"
     },
-    "B": {
+    {
+      "label": "B",
       "selectedMode": "traces",
       "query": "protocol:HTTP",
       "group_by_fields": [ { "field": "service", "is_attribute": false } ],
       "value_operation": "row_count"
     },
-    "C": { "query_type": "formula", "expression": "(A/B)*100" }
-  }
+    { "label": "C", "selectedMode": "formula", "expression": "(A/B)*100" }
+  ]
 }
 ```
 
@@ -181,20 +189,22 @@ Either group both, or group neither.
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "range",
-  "queries": {
-    "A": {
+  "queries": [
+    {
+      "label": "A",
       "selectedMode": "logs",
       "query": "type:ERROR",
       "group_by_fields": [ { "field": "workload", "is_attribute": false } ],
       "value_operation": "row_count"
     },
-    "B": {
+    {
+      "label": "B",
       "selectedMode": "traces",
       "group_by_fields": [ { "field": "workload", "is_attribute": false } ],
       "value_operation": "row_count"
     },
-    "C": { "query_type": "formula", "expression": "A/B" }
-  }
+    { "label": "C", "selectedMode": "formula", "expression": "A/B" }
+  ]
 }
 ```
 
@@ -210,19 +220,21 @@ Formulas are optional; use `analyze-telemetry` purely to save round-trips:
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "range",
-  "queries": {
-    "A": {
+  "queries": [
+    {
+      "label": "A",
       "selectedMode": "traces",
       "group_by_fields": [ { "field": "service", "is_attribute": false } ],
       "fields": [ { "field": "duration_ms", "is_attribute": false } ],
       "value_operation": "p95"
     },
-    "B": {
+    {
+      "label": "B",
       "selectedMode": "traces",
       "group_by_fields": [ { "field": "service", "is_attribute": false } ],
       "value_operation": "row_count"
     }
-  }
+  ]
 }
 ```
 
@@ -253,12 +265,13 @@ them; the error names the module that failed.
 
 1. `selectedMode` on every logs/traces/metrics sub-query — omitting it silently defaults to
    `metrics`.
-2. Formulas use `query_type: "formula"`, never `selectedMode`. There is no `datasource`
+2. Formulas use `selectedMode: "formula"` with an `expression`. There is no `datasource`
    field.
 3. Formula operands need **matching `group_by_fields`**, or the series cannot pair.
 4. `value_operation` is required on logs/traces sub-queries, and it is `row_count`, not
    `count`.
-5. One top-level `query_type` (`range` or `instant`) governs every sub-query.
+5. `queries` is an array of entries, each with a unique `label`; one top-level `query_type`
+   (`range` by default, or `instant`) governs every sub-query.
 6. Check each entry for `error_message` before reporting a formula result.
 7. Use `analyze-*` for a single aggregation; reach for this tool when you need a ratio or
    want to save round-trips.

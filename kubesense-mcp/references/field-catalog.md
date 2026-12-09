@@ -133,9 +133,6 @@ pod = my-pod         on either  → unknown field "pod"      (it is "instance")
 observation_point = x on traces → unknown field "observation_point"
 ```
 
-`observation_point` is worth calling out: the `search-traces` tool description suggests
-pinning it for exhaustive pagination, but it is not in the catalog and is rejected.
-
 ---
 
 ## Error Messages

@@ -1,6 +1,6 @@
 ---
 name: kubesense-log-pipelines
-description: Use before any write to a KubeSense log pipeline, and when the user wants logs parsed, fields extracted, values masked or redacted, logs dropped, fields removed or renamed, or logs enriched at ingestion — or wants their log pipelines listed, read, created or edited.
+description: Use before any write to a KubeSense log pipeline, and when the user wants logs parsed, fields extracted, values masked or redacted, logs dropped, fields removed or renamed, or logs enriched at ingestion — or wants their log pipelines listed, read, tested on sample logs, created or edited.
 metadata:
   version: "1.1.0"
   author: kubesense
@@ -17,21 +17,22 @@ RBAC resolves against the log pipelines module (`log_rule_group`); a permission 
 
 | Tool | Does |
 |---|---|
-| `list-log-pipelines` | Pipelines in chain order: `id`, `name`, `enabled`, `source`, `index`, `inputs`, `updated_at`, `can_edit`. Filters `source`, `name`. |
+| `list-log-pipelines` | Pipelines in chain order: `id`, `name`, `enabled`, `source`, `index`, `inputs`, `rule_count`, `rule_types` (a `block` rule stands out), `updated_at`, `can_edit`. Filters `source`, `name`. |
 | `get-log-pipeline` | One pipeline with its `rules`, each `{id, name, type, config}`, in run order. Returns the `updated_at` that `update-log-pipeline` needs. |
-| `create-log-pipeline` | New pipeline: `name`, `source`, `inputs` (at least one domain), `rules` (at least one). Added **enabled**, at the **end** of the chain. |
-| `update-log-pipeline` | Rename, replace `inputs`, replace the rule list, or switch the pipeline on or off. |
+| `test-log-pipeline` | **Read-only dry run, no approval.** Runs proposed or saved `rules` over up to 20 sample `logs` and reports, per log, whether it was dropped (and by which rule), the resulting event, each `changes` entry (field, before, after) and one step per rule. See [Testing](#testing-before-the-write). |
+| `create-log-pipeline` | New pipeline: `name`, `source`, `inputs` (at least one domain), `rules` (at least one), optional `enabled` (default **true**). Added at the **end** of the chain. |
+| `update-log-pipeline` | Rename, replace `inputs`, replace the rule list (`rules`) or patch single rules (`rule_operations`), or switch the pipeline on or off. Always needs `updated_at`. |
 
 What these tools cannot do: delete a pipeline or a rule, reorder pipelines, change
-`source`, preview a pipeline against sample logs, or list reference tables. Deleting,
-reordering and a different `source` are done by a human in the Log Pipelines UI.
+`source`, or list reference tables. Deleting, reordering and a different `source` are done
+by a human in the Log Pipelines UI.
 
 ## Dangers
 
 > [!CAUTION]
 > A saved pipeline acts on **every matching log that arrives from that moment**. Nothing
-> a processor drops, removes, masks or overwrites comes back. There is no preview, no
-> undo and no delete. Read every item below before the first write.
+> a processor drops, removes, masks or overwrites comes back. `test-log-pipeline` previews
+> the rules; there is no undo and no delete. Read every item below before the first write.
 
 **1. Changes are applied at ingestion and are permanent for new logs.**
 Logs already stored are never rewritten; logs arriving after the save are transformed
@@ -115,7 +116,7 @@ is a full rewrite of it.
 *Guard:* default to the narrowest matcher that covers the request (domain, namespace and workload); use `*` only when the user said every domain.
 
 **10. A new pipeline goes live immediately, at the end of the chain.**
-`create-log-pipeline` saves it enabled and appends it after every existing pipeline, so
+`create-log-pipeline` saves it enabled (unless you pass `enabled: false`) and appends it after every existing pipeline, so
 it sees logs only after all earlier pipelines have changed or dropped them. Fields it
 expects may already be removed, renamed or masked, and logs may already be dropped. The
 tools cannot place it elsewhere.
@@ -135,9 +136,9 @@ but wrong goes live on the next log. Disabling a pipeline also changes what the 
 *Guard:* validity is not correctness; the checks in the workflow below are what protect production. After the write, re-read with `get-log-pipeline`.
 
 **13. Optimistic lock: stale `updated_at` is refused. Re-read, never retry blind.**
-`update-log-pipeline` needs the `updated_at` from `get-log-pipeline` whenever `name`,
-`inputs` or `rules` change. The server checks it first, before it judges any rule; if the
-pipeline changed since, the edit is refused with
+`update-log-pipeline` needs the `updated_at` from `get-log-pipeline` for **every** change,
+an `enabled`-only toggle included. The server checks it first, before it judges any rule;
+if the pipeline changed since, the edit is refused with
 `stale: pipeline changed since you read it; call get-log-pipeline again`.
 *Guard:* on `stale:`, call `get-log-pipeline` again, re-apply your edit to the new version, and show the user the diff again. Never rebuild a rule list from memory or from an earlier turn. `enabled` toggles also change `updated_at`, so re-read after any toggle.
 
@@ -153,7 +154,7 @@ changes every pipeline that looks it up.
 Both write tools are annotated destructive, so an MCP client may ask the user to approve
 each call. That prompt does not replace this confirmation; it shows no pipeline contents.
 *Guard:* before `create-log-pipeline` or `update-log-pipeline` (an `enabled`-only call included), show the user the exact pipeline: name, source, `inputs` as a tree, and
-every rule in order with its full config; for an edit, the before and after. Name the Dangers above that apply. Call the tool only after an explicit yes to *that* content. A changed draft needs a new yes.
+every rule in order with its full config, plus the `test-log-pipeline` result for rules that drop, replace, parse or mask; for an edit, the before and after. Name the Dangers above that apply. Call the tool only after an explicit yes to *that* content. A changed draft needs a new yes.
 
 ## Workflow
 
@@ -162,10 +163,31 @@ Each step ends when its condition is true.
 1. **Survey.** `list-log-pipelines` (add `name` or `source` to narrow). Done when you know which pipelines overlap the requested logs, their chain `index`, and whether `can_edit` is true for the one to change. Check for an existing pipeline that already does the job.
 2. **Template.** `get-log-pipeline` on the closest existing pipeline, and on the overlapping earlier ones. Done when you have read the `config` shape of each rule type you plan to use, and know which fields earlier pipelines add, remove or rename.
 3. **Sample.** Use [kubesense-logs](../kubesense-logs/SKILL.md): `get-fields` with `signal: "logs"`, then `search-logs` on the target `workload`/`namespace` with `body` and the attributes you plan to touch. Done when you hold at least 10 real lines per distinct format, one that the pattern must not match, and the attribute names verbatim. A processor's `field` is the attribute key without the `@` that KQL uses. Sampled attributes are the *stored* ones, after existing pipelines ran; an `unparsed` pipeline runs earlier, so work from `body`.
-4. **Draft.** Write `name`, `source`, `inputs` and `rules`. Rule names must be unique across **all** pipelines and pipeline names unique across pipelines, so use a distinct prefix. Done when each regex is checked by hand against every sampled line (RE2 syntax; the server refuses an invalid regex, not a wrong one) and the Dangers that apply are named.
-5. **Confirm.** Danger 15. Done on an explicit yes.
-6. **Write.** One call. For `update-log-pipeline` pass `id`, `updated_at` and the full list (see below).
-7. **Verify.** `get-log-pipeline` for the saved shape and new `updated_at`; then `search-logs` on a window after the save for the effect, and `analyze-logs` `row_count` for the inputs to confirm volume did not collapse. Done when the sampled new logs show the intended result. If they do not, disable the pipeline (`enabled: false`) and tell the user, rather than layering more rules.
+4. **Draft.** Write `name`, `source`, `inputs` and `rules`. Rule names must be unique across **all** pipelines and pipeline names unique across pipelines, so use a distinct prefix. Done when the Dangers that apply are named.
+5. **Test.** `test-log-pipeline` on the draft rules with the sampled lines (see [Testing](#testing-before-the-write)). Done when every sampled line that should change, drop or stay shows exactly that.
+6. **Confirm.** Danger 15. Done on an explicit yes.
+7. **Write.** One call. For `update-log-pipeline` pass `id`, `updated_at` and the full list or `rule_operations` (see below).
+8. **Verify.** `get-log-pipeline` for the saved shape and new `updated_at`; then `search-logs` on a window after the save for the effect, and `analyze-logs` `row_count` for the inputs to confirm volume did not collapse. Done when the sampled new logs show the intended result. If they do not, disable the pipeline (`enabled: false`) and tell the user, rather than layering more rules.
+
+### Testing before the write
+
+`test-log-pipeline` needs no approval and saves nothing. Give `rules` (a whole pipeline
+definition, shaped as `create-log-pipeline` takes it) or `id` (a saved pipeline; add `rules`
+with the **full** proposed list to test an edit, shown beside what the saved rules do), plus
+`logs`: up to 20 samples, each a string (the raw text) or an event object
+`{"body": "...", "log": {attributes}, "workload": "...", "namespace": "...", "cluster": "..."}`.
+
+- Each rule's program runs in order in the same Vector the pipeline uses. A rule that does
+  not compile is reported in `checks` and the logs are not run. With no `logs` it only
+  compile-checks.
+- **`would_be_refused`** (proposed `rules`) says why a save would be refused and how to fix
+  it; the rules still run. **`warnings`** (saved rules) lists what a create or update would
+  refuse today, such as a `block` rule that drops every log.
+- **`inputs` are not simulated.** Every sample runs through the rules as if the pipeline
+  matched it, so use `search-logs` to confirm the logs the `inputs` select.
+- Use real lines from the Sample step: at least one the rule must change and one it must not
+  touch. For `block`, `replace`, `parse` and `protect` rules this is the check that catches an
+  over-broad match, so run it before every write that adds or changes one.
 
 ### Inputs: the matcher tree
 
@@ -246,15 +268,17 @@ Read first, then send the **complete** result you want:
 ```
 
 - `rules`, when present, is the **full ordered** list: an entry with `id` updates that rule (send its complete `name`, `type`, `config`), an entry without `id` creates one. List order is run order. **Every existing rule id must appear** or the update is refused. Omit `rules` to keep them.
+- `rule_operations`, **instead of** `rules`, patches single rules and keeps the others as they are: `{"op": "update_rule", "id": "<rule id>", "name"?, "config"?}` merges `config` keys into the saved rule (`null` removes a key; sending `kql` replaces what the rule matches), and `{"op": "add_rule", "name", "type", "config", "after"?}` adds a rule (`after`: the id it follows; default last). A saved rule's `type` cannot change. Prefer it for a one-rule edit.
 - `name` and `inputs` are optional; omitted ones keep their saved value. `inputs` replaces the whole list.
-- `enabled` is optional and saved in the same write as any other change, so switching a pipeline on while editing a rule is one call. `updated_at` is required whenever `name`, `inputs` or `rules` change and is not needed for an `enabled`-only call.
+- `enabled` is optional and saved in the same write as any other change, so switching a pipeline on while editing a rule is one call. `updated_at` is required for every change, an `enabled`-only call included.
+- The result carries the new `updated_at` and, when a `block` or `replace` rule was added or changed, `rule_changes`: each changed rule with its `previous_config`, in the shape you can send back to restore it.
 - An edit does not move the pipeline in the chain and does not change its `source`.
 - A disabled pipeline's edits are saved but not live until it is enabled. Setting `enabled: true` on it publishes the saved rules.
 - Config keys a rule type does not have are refused by name, so a misspelt key never saves silently.
 
 Common failures. Each is returned as a tool error; `invalid pipeline:` messages name the rule and the reason: fix and re-confirm.
 - `stale: pipeline changed since you read it; call get-log-pipeline again` (Danger 13). Also `stale: nothing was changed: who may edit this pipeline changed while you were acting on it. Re-read it with get-log-pipeline and try again`.
-- `invalid pipeline: updated_at is required to change a pipeline's name, inputs or rules: pass the value get-log-pipeline returned`.
+- `updated_at is required: call get-log-pipeline and pass the updated_at it returned ...` (also for an `enabled`-only call).
 - `invalid pipeline: the pipeline produced a Vector config the validator rejected: <reason>` (Danger 12). A reason `rule "<name>" (<type>) does not compile: ...` names the rule whose program Vector refuses: change its name, pattern or `kql`.
 - `invalid pipeline: rules[<i>] (block, "<name>"): a block rule with no match drops EVERY log of the pipeline. ...` (Danger 3). Give it a `kql`.
 - `invalid pipeline: rules cannot be deleted through this tool. The list must include every existing rule; missing: <id> ("<name>"). To stop the pipeline from running, set enabled to false instead`. Your list left a saved rule out; re-read and include it.
@@ -306,7 +330,7 @@ stored, so a `kql` that finds the right logs in `search-logs` can match other lo
 ## Rules
 
 1. Survey, template, sample before drafting; never invent a field, domain, workload or reference table id.
-2. Confirm the exact pipeline with the user before `create-log-pipeline` or `update-log-pipeline`.
+2. Run `test-log-pipeline` on sampled lines, then confirm the exact pipeline with the user before `create-log-pipeline` or `update-log-pipeline`.
 3. Always `get-log-pipeline` immediately before `update-log-pipeline`, and pass `updated_at` unchanged.
 4. `rules` in an update is the full ordered list with every existing id.
 5. Narrow `inputs` first; `block` always with a concrete `kql`; `protect` always last.

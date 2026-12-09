@@ -23,7 +23,8 @@ matching the `signal` you pass.
 | `execute-sql` | The query is right | Result rows as TSV |
 
 Both SQL tools take the same arguments: `signal` (`"logs"` or `"traces"`), `query`,
-`from_time`, `to_time`, and optional `clusters`.
+`from_time`, `to_time`, and optional `clusters`. `execute-sql` also takes `dry_run: true`
+(same output as `validate-sql`, nothing scanned) and `max_cell_bytes`.
 
 ## Use SQL Only When analyze-* Cannot
 
@@ -188,8 +189,13 @@ window and the cluster filter first.
 
 ## Limits
 
-- **1000 rows** unless the query carries its own `LIMIT`. Aggregate in SQL rather than
-  pulling rows back to count them.
+- **1000 rows** unless the query carries its own `LIMIT`; a result of exactly 1000 rows reads
+  as `truncated=true`. Aggregate in SQL rather than pulling rows back to count them.
+- **Cells are cut at 2 KB**, ending `…[+N bytes]`, and the whole result at 256 KB. Pass
+  `max_cell_bytes` (max 1 MB) to read a long value such as a full log body; the result then
+  stops at `max(256 KB, 2×max_cell_bytes)`, so use a `LIMIT` small enough to fit.
+- A query that runs past 2 minutes returns `status=failed`: narrow the window, add a
+  selective `WHERE` or aggregate.
 - Execution is read-only. `INSERT` / `ALTER` / `DROP`, multiple statements, and functions
   that reach outside the table (`sleep`, `url`, `s3`, `file`, `remote`, `mysql`) are
   rejected.
