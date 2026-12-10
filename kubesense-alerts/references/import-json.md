@@ -250,7 +250,7 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
 - **The filter is `unified_filter`**, in RUM catalog names. Set `label` on the query: import
   matches the filter to its query by it. `raw_filters` only feeds the editor's filter bar —
   leave it `{}` rather than hand-writing one that disagrees.
-- Operators are the names, not symbols: `IN`, `NOT_IN`, `GT`, `GTE`, `LT`, `LTE`, `LIKE`…
+- Operators are the names, not symbols: `IN`, `NIN` (not in), `EQ`, `NEQ`, `GT`, `GTE`, `LT`, `LTE`, `LIKE`…
   (`">"` is refused). Numeric conditions take numbers:
   `{ "field": "lcp_ms", "operation": "GT", "values": [2500] }` (the `_ms` / `_s` twins are
   converted to nanoseconds) is the same filter as `lcp` `GT` `[2500000000]`.
