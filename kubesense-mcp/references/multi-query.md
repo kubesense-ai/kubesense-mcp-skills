@@ -99,6 +99,29 @@ for trace identity. See [field-catalog.md](./field-catalog.md).
 { "label": "C", "selectedMode": "formula", "expression": "(A/B)*100" }
 ```
 
+An expression names other queries by label, combined with numbers, `+ - * /` and
+parentheses. It may also use two built-in variables, both in seconds:
+
+| Variable | Value |
+|---|---|
+| `$__bucketDuration` | width of one bucket, the same figure as `bucket_duration_seconds` |
+| `$__timeFrame` | length of the `from_time`–`to_time` window |
+
+They turn a count per bucket into a rate that holds steady whatever the step:
+
+```json
+{ "label": "B", "selectedMode": "formula", "expression": "A * 60 / $__bucketDuration" }
+```
+
+`A / $__bucketDuration` is per second, `A * 60 / $__bucketDuration` per minute, and
+`A * 60 / $__timeFrame` the window's average per minute. For an `instant` query the input
+holds one value over the whole window, so `$__bucketDuration` is the window length.
+
+**Formulas have no functions.** `per_minute(A)`, `rate(A)` or `abs(A)` fail with "unknown
+function …; formulas have no functions, the built-in variables are $__bucketDuration and
+$__timeFrame". So do any other `$` name and bare `bucketDuration`. `create-alert` refuses
+both variables: the alert engine does not evaluate them.
+
 Expressions reference other labels in the **same** request. Arithmetic: `+ - * /` and
 parentheses.
 
@@ -245,8 +268,8 @@ Formulas are optional; use `analyze-telemetry` purely to save round-trips:
 Columnar JSON with one `results` entry per label you supplied — including the formula's.
 For `range` queries there is additionally a `series_meta` keyed by the same labels.
 
-Each entry holds `series` (an array of `{labels, ...}`) plus `bucket_duration_seconds`, and
-optionally `promql`, `resource`, or `error_message`.
+Each entry holds `series` (an array of `{labels, ...}`) plus `bucket_duration_seconds` (for
+metrics too: the PromQL step), and optionally `promql`, `resource`, or `error_message`.
 
 - `range`: a shared `timestamps` array (Unix seconds, emitted once) with each series
   carrying a positionally aligned `values` array; `null` = no data in that bucket.

@@ -271,7 +271,8 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
 ```
 
 Set `metric_query_label` to the formula's label. The queries it references must share the
-same `groupBy` for the formula engine to match series.
+same `groupBy` for the formula engine to match series. `$__bucketDuration`, `$__timeFrame`
+and any other `$` name are refused in alert formulas, and so is any function call.
 
 ### `value_operation`
 

@@ -519,7 +519,9 @@ way to get a ratio, error rate, or percentage.
 ```
 
 `queries` is an array; each entry has its own `label`. Formula entries use
-`"selectedMode": "formula"` with an `expression` referencing other labels. See
+`"selectedMode": "formula"` with an `expression` referencing other labels. Formulas have no
+functions; for a rate use the built-in variables (seconds): `A * 60 / $__bucketDuration` is
+per minute, `A * 60 / $__timeFrame` the window's average per minute. Alerts refuse them. See
 **[references/multi-query.md](./references/multi-query.md)** for cross-signal examples.
 
 ## Reading the Output

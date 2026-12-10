@@ -21,7 +21,7 @@ the default. Unknown keys are stripped.
 | `legendVisibility` | boolean | `true` |
 | `legendPlacement` | `bottom` \| `right` | `bottom` |
 | `tooltipMode` | `single` \| `all` | `single` |
-| `yAxisLabelFormatter` | one of the 199 units below | `auto` |
+| `yAxisLabelFormatter` | one of the 221 units below, or `suffix:<text>` | `auto` |
 | `yAxisMin` | number \| null | `null` |
 | `yAxisMax` | number \| null | `null` |
 | `yAxisIncludeZero` | boolean | `false` |
@@ -336,33 +336,27 @@ exist. `get-dashboard-details` reports the window as the panel's `time_frame`.
 `panel_id`, by name, or by address. When you re-run its queries by hand,
 use that window, not the dashboard's range.
 
-## `yAxisLabelFormatter` — all 199 values
+## `yAxisLabelFormatter` — all 221 values
 
-Also the enum for `fieldConfig.unit` on any query.
+Also the enum for `fieldConfig.unit` on any query. Any `suffix:<text>` is accepted as well,
+see [Custom units](#custom-units).
 
 > [!WARNING]
-> `percent`, `percent_unit`, `short`, `ops`, `bps`, `celsius`, `fahrenheit`, and `none` are
+> `percent`, `percent_unit`, `short`, `bps`, `celsius`, `fahrenheit`, and `none` are
 > **not** in this list. They silently become `auto`. Use `percentage`, `number`,
-> `mCPU`/`CPU`, `bytes/sec` instead.
+> `mCPU`/`CPU`, `bytes/sec` instead. `ops` **is** in the list now: operations per second.
 
-**general** — `auto`, `number`, `raw`, `percentage`
+**general** — `auto`, `number`, `raw`, `percentage`, `percentunit`, `per_sec`, `per_min`,
+`per_hour`
 
-**cpu** — `mCPU`, `CPU`
+**acceleration** — `meters_per_sec2`, `feet_per_sec2`, `g_unit`
 
-**time** — `nanoseconds`, `microseconds`, `milliseconds`, `seconds`, `minutes`, `hours`,
-`days`
+**angle** — `degrees`, `radians`, `gradian`, `arc_minutes`, `arc_seconds`
 
-**data** — `bytes`, `bytes_iec`, `bytes_si`, `bits_iec`, `bits_si`, `kibibytes`,
-`kilobytes`, `mebibytes`, `megabytes`, `gibibytes`, `gigabytes`, `tebibytes`, `terabytes`,
-`pebibytes`, `petabytes`
+**area** — `square_meters`, `square_feet`, `square_miles`, `acres`, `hectares`
 
-**data_rate** — `bytes/sec`, `packets_per_sec`, `bytes_per_sec_iec`, `bytes_per_sec_si`,
-`bits_per_sec_iec`, `bits_per_sec_si`, `kibibytes_per_sec`, `kibibits_per_sec`,
-`kilobytes_per_sec`, `kilobits_per_sec`, `mebibytes_per_sec`, `mebibits_per_sec`,
-`megabytes_per_sec`, `megabits_per_sec`, `gibibytes_per_sec`, `gibibits_per_sec`,
-`gigabytes_per_sec`, `gigabits_per_sec`, `tebibytes_per_sec`, `tebibits_per_sec`,
-`terabytes_per_sec`, `terabits_per_sec`, `pebibytes_per_sec`, `pebibits_per_sec`,
-`petabytes_per_sec`, `petabits_per_sec`
+**concentration** — `ppm`, `ppb`, `ng_m3`, `ng_Nm3`, `ug_m3`, `ug_Nm3`, `mg_m3`, `mg_Nm3`,
+`g_m3`, `g_Nm3`, `mg_dL`, `mmol_L`
 
 **currency** — `dollars`, `pounds`, `euro`, `yen`, `rubles`, `hryvnias`, `real`,
 `danish_krone`, `icelandic_krona`, `norwegian_krone`, `swedish_krona`, `czech_koruna`,
@@ -371,23 +365,31 @@ Also the enum for `fieldConfig.unit` on any query.
 `philippine_peso`, `vietnamese_dong`, `turkish_lira`, `malaysian_ringgit`, `cfp_franc`,
 `bulgarian_lev`, `guarani`, `inr`
 
+**data** — `bytes`, `bytes_iec`, `bytes_si`, `bits_iec`, `bits_si`, `kibibytes`,
+`kilobytes`, `mebibytes`, `megabytes`, `gibibytes`, `gigabytes`, `tebibytes`, `terabytes`,
+`pebibytes`, `petabytes`
+
+**data_rate** — `bytes/sec`, `gigabytes_per_hour`, `bytes_per_min`, `bytes_per_hour`,
+`bits_per_min`, `bits_per_hour`, `packets_per_sec`, `bytes_per_sec_iec`,
+`bytes_per_sec_si`, `bits_per_sec_iec`, `bits_per_sec_si`, `kibibytes_per_sec`,
+`kibibits_per_sec`, `kilobytes_per_sec`, `kilobits_per_sec`, `mebibytes_per_sec`,
+`mebibits_per_sec`, `megabytes_per_sec`, `megabits_per_sec`, `gibibytes_per_sec`,
+`gibibits_per_sec`, `gigabytes_per_sec`, `gigabits_per_sec`, `tebibytes_per_sec`,
+`tebibits_per_sec`, `terabytes_per_sec`, `terabits_per_sec`, `pebibytes_per_sec`,
+`pebibits_per_sec`, `petabytes_per_sec`, `petabits_per_sec`
+
+**throughput** — `reqps`, `reqpm`, `reqph`, `ops`, `opm`, `oph`, `eps`, `epm`, `eph`,
+`mps`, `mpm`, `mph`
+
+**cpu** — `mCPU`, `CPU`, `ecs_cpu_units`, `nanocores`
+
 **energy** — `watt`, `kilowatt`, `megawatt`, `gigawatt`, `milliwatt`,
 `watt_per_square_meter`, `volt_ampere`, `kilovolt_ampere`, `volt_ampere_reactive`,
-`kilovolt_ampere_reactive`, `watt_hour`, `watt_hour_per_kilogram`, `kilowatt_hour`,
-`kilowatt_min`, `megawatt_hour`, `ampere_hour`, `kiloampere_hour`, `milliampere_hour`,
-`joule`, `electron_volt`, `ampere`, `kiloampere`, `milliampere`, `volt`, `kilovolt`,
-`millivolt`, `decibel_milliwatt`, `milliohm`, `ohm`, `kiloohm`, `megaohm`, `farad`,
-`microfarad`, `nanofarad`, `picofarad`, `femtofarad`, `henry`, `millihenry`, `microhenry`,
-`lumens`
-
-**data science / concentration** — `ppm`, `ppb`, `ng_m3`, `ng_Nm3`, `ug_m3`, `ug_Nm3`,
-`mg_m3`, `mg_Nm3`, `g_m3`, `g_Nm3`, `mg_dL`, `mmol_L`
-
-**acceleration** — `meters_per_sec2`, `feet_per_sec2`, `g_unit`
-
-**angle** — `degrees`, `radians`, `gradian`, `arc_minutes`, `arc_seconds`
-
-**area** — `square_meters`, `square_feet`, `square_miles`, `acres`, `hectares`
+`watt_hour`, `kilowatt_hour`, `kilowatt_min`, `megawatt_hour`, `ampere_hour`,
+`kiloampere_hour`, `milliampere_hour`, `joule`, `electron_volt`, `ampere`, `kiloampere`,
+`milliampere`, `volt`, `kilovolt`, `millivolt`, `decibel_milliwatt`, `milliohm`, `ohm`,
+`kiloohm`, `megaohm`, `farad`, `microfarad`, `nanofarad`, `picofarad`, `femtofarad`,
+`henry`, `millihenry`, `microhenry`, `lumens`
 
 **flow** — `gallons_per_min`, `cubic_meters_per_sec`, `cubic_feet_per_sec`,
 `cubic_feet_per_min`, `litre_per_hour`, `litre_per_min`, `millilitre_per_min`, `lux`
@@ -408,6 +410,26 @@ Also the enum for `fieldConfig.unit` on any query.
 `microsievert`, `rem`, `exposure`, `roentgen`, `sievert_per_hour`,
 `millisievert_per_hour`, `microsievert_per_hour`
 
+**time** — `nanoseconds`, `microseconds`, `milliseconds`, `seconds`, `minutes`, `hours`,
+`days`, `ms_per_sec`
+
+The `throughput` ids reuse Grafana's where Grafana has one (`reqps`, `ops`, `opm`, `eps`,
+`epm`, `mps`, `mpm`), so a Grafana dashboard's unit carries over. They and the `per_*`
+units scale K/M/B/T: `2.5K req/min`.
+
+### Custom units
+
+When no catalog unit fits, set `suffix:<text>`, Grafana's encoding:
+
+```json
+"yAxisLabelFormatter": "suffix:spans/min"
+```
+
+The text is drawn after the number and scales like a count: `2.72K spans/min`. A space
+separates them unless the text starts with `/` or `%` (`suffix:/min` draws `12/min`).
+`fieldConfig.unit` takes the same form. In `yAxisLabelFormatter`, blank text (`suffix:` or
+`suffix:  `) is not a unit and silently becomes `auto`.
+
 ## Picking a unit
 
 | Data | Unit |
@@ -415,6 +437,9 @@ Also the enum for `fieldConfig.unit` on any query.
 | Trace `duration` aggregation | `nanoseconds` (auto-scales to µs/ms/s) |
 | Ratio or error rate (already ×100) | `percentage` |
 | Memory, disk, payload size | `bytes` |
-| Throughput | `bytes/sec` |
+| Byte throughput | `bytes/sec` |
+| Request, operation, event or message rate | `reqps`/`reqpm`/`reqph`, `ops`/`opm`/`oph`, `eps`/`epm`/`eph`, `mps`/`mpm`/`mph` |
+| A rate from `A * 60 / $__bucketDuration` | `per_min`, a `throughput` `*pm` id, or `suffix:<what>/min` |
+| Anything the catalog lacks | `suffix:<text>` |
 | CPU from `rate(container_cpu_usage_seconds_total[5m])` | `CPU`, or `mCPU` after ×1000 |
 | Plain counts | `number` |
