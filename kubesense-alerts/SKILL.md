@@ -231,6 +231,11 @@ an `expression`:
 - `label` defaults to `A`, `B`, `C` **by position**, letters only; 26 queries maximum.
 - A formula entry carries `expression` and nothing else, and may reference only queries
   listed **before** it.
+- **No time variables.** `$__bucketDuration` and `$__timeFrame` work in dashboard and
+  `analyze-telemetry` formulas, but the alert engine does not evaluate them: `create-alert`,
+  import and `validate-alert-json` refuse them with "$__bucketDuration and $__timeFrame are
+  not supported in alert formulas". Any other `$` name is refused too. Threshold the count
+  per evaluation window instead, scaling the threshold, not the query.
 - Every non-formula query runs against the rule's one `signal` — a rule cannot mix logs
   with metrics.
 - **Grouped inputs must group by the same fields.** The engine matches their series by

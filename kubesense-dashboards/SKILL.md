@@ -158,7 +158,9 @@ Get these wrong and import is rejected with an error:
 9. **A logs/traces/events/rum query missing `columnFields`** — the single hard-required
    field on those queries. A `rum` query also needs `rumEventType` and `rumApplicationType`.
 10. A `columnFields[]` entry with `field: ""`.
-11. A formula missing `expression`, or one containing lowercase letters or a decimal point.
+11. A formula missing `expression`, or one containing lowercase letters or a decimal point
+    (other than the variables `$__bucketDuration` and `$__timeFrame`), or a function call
+    such as `per_minute(A)`.
 12. A formula referencing an undefined label, referencing itself, placed *before* the
     queries it references, or with a multi-character label.
 13. A host map whose levels break host > pod > container, use a signal their entity lacks,
@@ -291,16 +293,22 @@ Three config fields the old format got wrong:
 
 ### Y-axis units
 
-`yAxisLabelFormatter` accepts **199 values** — the same enum as `fieldConfig.unit`. Common
+`yAxisLabelFormatter` accepts **221 values** — the same enum as `fieldConfig.unit`. Common
 ones: `auto`, `number`, `percentage`, `bytes`, `bytes/sec`, `nanoseconds`, `milliseconds`,
 `seconds`, `mCPU`, `CPU`. Use `nanoseconds` for any panel aggregating trace `duration` —
 the formatter auto-scales ns → µs/ms/s. Full list in
 [references/panel-config.md](./references/panel-config.md).
 
+For rates: `per_sec`, `per_min`, `per_hour`, and the `throughput` group — `reqps`/`reqpm`/
+`reqph`, `ops`/`opm`/`oph`, `eps`/`epm`/`eph`, `mps`/`mpm`/`mph` (Grafana's ids where
+Grafana has one). When nothing fits, `suffix:<text>` draws the text after the number,
+e.g. `"suffix:spans/min"` → `2.72K spans/min`. See
+[Custom units](./references/panel-config.md#custom-units).
+
 > [!WARNING]
-> `percent`, `percent_unit`, `short`, `ops`, `bps`, `celsius`, `fahrenheit`, and `none`
+> `percent`, `percent_unit`, `short`, `bps`, `celsius`, `fahrenheit`, and `none`
 > **do not exist** and silently become `auto`. Use `percentage`, `CPU` / `mCPU`,
-> `bytes/sec`, `number` instead.
+> `bytes/sec`, `number` instead. (`ops` does exist: operations per second.)
 
 ## Queries
 
@@ -516,10 +524,32 @@ query (so `columnFields` is required), with these differences:
 { "selectedMode": "formula", "label": "C", "expression": "A/B", "visible": true, "fieldConfig": {} }
 ```
 
-`expression` must match `^[A-Z0-9+/*()-]+$` after whitespace is stripped. Consequences:
+`expression` may hold uppercase query labels, digits, `+ - * /`, parentheses, whitespace and
+the two time variables. Consequences:
 
 - **Uppercase only** — `a+b` fails.
 - **No decimal point** — `A*1.5` fails. Use `A*3/2`.
+- **No functions** — `per_minute(A)`, `rate(A)`, `abs(A)` all fail with a `formula_function`
+  error. Use the variables below.
+- **Two time variables**, both in seconds:
+
+  | Variable | Value |
+  |---|---|
+  | `$__bucketDuration` | width of one bucket (the panel's step) |
+  | `$__timeFrame` | length of the panel's query window |
+
+  `A / $__bucketDuration` is a per-second rate, `A * 60 / $__bucketDuration` per minute,
+  `A * 3600 / $__bucketDuration` per hour, `A * 60 / $__timeFrame` the window's average
+  per minute. The rate holds steady as the step changes. Any other `$` name, a variable
+  called like a function, or unprefixed `bucketDuration` fails. Pair a rate with a rate
+  unit: `per_min`, `reqpm`, or `suffix:spans/min`.
+- **In a stat's value** `$__bucketDuration` is the span the reduced value covers. It is the
+  whole window when `valueOptions.calculation` is `sum`, or unset on a logs, traces, RUM or
+  events query (whole range): 43332 spans over 900s gives `A * 60 / $__bucketDuration` =
+  2888.8/min. It is one bucket under `mean`, `last`, `max` and the other calculations, and
+  on a metrics query left unset (which reads as `last`). A formula whose inputs mix the two
+  gets no stat value.
+- **Not in alerts** — alert formulas refuse both variables (see kubesense-alerts).
 - Labels are **single letters A–Z**; a two-character label breaks the dependency check.
 - The formula must appear **after** the queries it references in the `queries` array.
 - It cannot reference itself, or a label that doesn't exist.
