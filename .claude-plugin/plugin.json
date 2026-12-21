@@ -1,0 +1,50 @@
+{
+  "name": "kubesense",
+  "description": "Query KubeSense logs, traces, metrics, RUM, LLM and infrastructure data, and manage alerts, dashboards, SLOs and log pipelines, through your own KubeSense MCP server.",
+  "author": { "name": "KubeSense" },
+  "homepage": "https://kubesense.ai",
+  "repository": "https://github.com/kubesense-ai/kubesense-mcp-skills",
+  "license": "MIT",
+  "keywords": ["kubesense", "observability", "kubernetes", "logs", "traces", "metrics", "mcp"],
+  "userConfig": {
+    "kubesense_url": {
+      "type": "string",
+      "title": "KubeSense MCP URL",
+      "description": "Your KubeSense host followed by /mcp, for example https://kubesense.example.com/mcp",
+      "required": true
+    },
+    "api_key": {
+      "type": "string",
+      "title": "KubeSense API key",
+      "description": "An API key created in KubeSense. It is sent as the x-api-key header.",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "mcpServers": {
+    "kubesense": {
+      "type": "http",
+      "url": "${user_config.kubesense_url}",
+      "headers": {
+        "x-api-key": "${user_config.api_key}"
+      }
+    }
+  },
+  "skills": [
+    "./kubesense-skills",
+    "./kubesense-setup",
+    "./kubesense-mcp",
+    "./kubesense-logs",
+    "./kubesense-traces",
+    "./kubesense-metrics",
+    "./kubesense-rum",
+    "./kubesense-llm",
+    "./kubesense-infra",
+    "./kubesense-alerts",
+    "./kubesense-dashboards",
+    "./kubesense-slo",
+    "./kubesense-log-pipelines",
+    "./kubesense-sql",
+    "./kubesense-spl"
+  ]
+}

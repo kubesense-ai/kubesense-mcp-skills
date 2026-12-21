@@ -1,0 +1,12 @@
+{
+  "name": "kubesense",
+  "owner": { "name": "KubeSense" },
+  "metadata": { "description": "KubeSense observability skills and MCP server for Claude Code." },
+  "plugins": [
+    {
+      "name": "kubesense",
+      "source": "./",
+      "description": "KubeSense MCP server and skills for logs, traces, metrics, RUM, LLM, infrastructure, alerts, dashboards, SLOs and log pipelines."
+    }
+  ]
+}

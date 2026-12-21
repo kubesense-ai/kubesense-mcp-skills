@@ -16,6 +16,7 @@ Observability skills for KubeSense, grouped by telemetry surface.
 
 | Skill | Description |
 |---|---|
+| **kubesense-setup** | Connect the KubeSense plugin to the user's KubeSense host; fix missing tools, 401s and connection errors |
 | **kubesense-mcp** | The tool layer — connection, auth, the full tool inventory, the KQL filter / field-name contract every query skill inherits. Start here. |
 | **kubesense-logs** | Search and aggregate logs |
 | **kubesense-traces** | Spans, latency percentiles, error rates, distributed-trace waterfalls |
@@ -51,6 +52,7 @@ Observability skills for KubeSense, grouped by telemetry surface.
 | "search the logs with a pipeline" / SPL tab | kubesense-spl |
 | "this alert fired — what's wrong?" | kubesense-alerts, then kubesense-infra |
 | a tool returned a field-name or query (KQL) error | kubesense-mcp |
+| the KubeSense tools are missing, a call returns 401, or the server will not connect | kubesense-setup |
 
 ## Prerequisites
 
@@ -64,13 +66,20 @@ MCP query tools only to discover names.
 The MCP server is served by kubeapi at `/mcp` over Streamable HTTP and authenticates
 with the same credentials as the REST API.
 
+**Installed as the Claude Code plugin** (`kubesense@kubesense`): the server is already
+registered as `plugin:kubesense:kubesense`, using the URL and API key the user entered at
+install. Do not add it again. If its tools are missing or failing, use
+[kubesense-setup](../kubesense-setup/SKILL.md).
+
+**Installed any other way**: register the server by hand.
+
 ```bash
 claude mcp add --scope user --transport http kubesense \
   https://<your-kubesense-host>/mcp \
   --header "x-api-key: <your-api-key>"
 ```
 
-See [kubesense-mcp](./kubesense-mcp/SKILL.md) for auth alternatives and verification.
+See [kubesense-mcp](../kubesense-mcp/SKILL.md) for auth alternatives and verification.
 
 ## Two Rules That Apply Everywhere
 
@@ -81,21 +90,24 @@ See [kubesense-mcp](./kubesense-mcp/SKILL.md) for auth alternatives and verifica
 2. **Field names are catalog labels, not storage columns.** Logs/traces queries take
    `type`, `instance`, `service`, `method`, `status_code` — *not* `level`, `pod_name`,
    `app_service`, `subtype`, `return_code`. The alert engine accepts a **different**
-   set. See [kubesense-mcp](./kubesense-mcp/SKILL.md) for the contract and
-   [kubesense-alerts](./kubesense-alerts/SKILL.md) for the divergence.
+   set. See [kubesense-mcp](../kubesense-mcp/SKILL.md) for the contract and
+   [kubesense-alerts](../kubesense-alerts/SKILL.md) for the divergence.
 
 ## Install
 
-```bash
-npx skills add kubesense-ai/kubesense-mcp-skills --full-depth -y
+In Claude Code, as a plugin — all skills plus the MCP server, with a prompt for the
+KubeSense URL and API key:
+
+```
+/plugin marketplace add kubesense-ai/kubesense-mcp-skills
+/plugin install kubesense@kubesense
 ```
 
-> [!IMPORTANT]
-> **`--full-depth` is required.** Without it the installer stops at this root `SKILL.md`
-> and installs only this index — 1 skill instead of 13 — with no warning.
->
-> If you are reading this as the *only* installed KubeSense skill, that is what happened.
-> Re-run the command above with `--full-depth`.
+In any other agent, skills only:
 
-Verify with `npx skills add kubesense-ai/kubesense-mcp-skills --list --full-depth`, which
-should report 13 skills. Or pick individual skills — see the [README](./README.md).
+```bash
+npx skills add kubesense-ai/kubesense-mcp-skills -y
+```
+
+Verify with `npx skills add kubesense-ai/kubesense-mcp-skills --list`, which should report
+15 skills. Or pick individual skills — see the [README](../README.md).

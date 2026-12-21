@@ -10,6 +10,8 @@ skill for the tool layer they share.
 
 | Skill | Description |
 |---|---|
+| **kubesense-skills** | Routing index — which skill answers which question |
+| **kubesense-setup** | Connect the Claude Code plugin to your KubeSense host, and fix a connection that stopped working |
 | **kubesense-mcp** | Tool layer — connection, auth, full tool inventory, the KQL filter / field-name contract |
 | **kubesense-logs** | Search and aggregate logs |
 | **kubesense-traces** | Spans, latency percentiles, error rates, distributed traces |
@@ -24,20 +26,51 @@ skill for the tool layer they share.
 | **kubesense-slo** | SLOs: error budgets, burn-rate alerting, Datadog SLO migration |
 | **kubesense-log-pipelines** | List/read/test/create/edit log pipelines — ingestion-time parse, mask, drop, enrich |
 
-## Install
+## Install as a Claude Code plugin
 
-> [!IMPORTANT]
-> **Always pass `--full-depth`.** This repo has a root `SKILL.md` (the umbrella index), and
-> the installer stops there unless told to search deeper — so without the flag it finds
-> **1** skill instead of **14**, and does so *silently*. Every command below includes it.
->
-> `references/` directories are **not** the reason for the flag. They are copied
-> automatically as part of a skill, nested subdirectories included.
+In Claude Code the repo installs as one plugin: every skill below, the routing index, and
+the KubeSense MCP server already wired up.
+
+```
+/plugin marketplace add kubesense-ai/kubesense-mcp-skills
+/plugin install kubesense@kubesense
+```
+
+On Claude Code 2.1.275 or later the two steps can be one:
+
+```
+/plugin install kubesense --marketplace kubesense-ai/kubesense-mcp-skills
+```
+
+Every KubeSense customer has their own host, so the install asks for two values:
+
+| Option | Value |
+|---|---|
+| **KubeSense MCP URL** | Your KubeSense host followed by `/mcp`, e.g. `https://kubesense.example.com/mcp` |
+| **KubeSense API key** | An API key created in KubeSense. Masked on entry and kept in Claude Code's credential store |
+
+Run `/reload-plugins`, then `/mcp` — `plugin:kubesense:kubesense` should show as connected.
+Change either value later with `/plugin configure kubesense@kubesense`. Both survive plugin
+updates.
+
+**Updates.** Claude Code does not auto-update third-party marketplaces by default. Turn it
+on once under `/plugin` → Marketplaces → `kubesense` → Enable auto-update, or update by
+hand with `/plugin marketplace update kubesense` and `/plugin update kubesense@kubesense`.
+The plugin has no `version`, so every commit to the default branch is an update.
+
+**claude.ai and Cowork.** The URL and key prompt exists only in Claude Code. Elsewhere, add
+KubeSense as a custom connector (your `/mcp` URL plus an `x-api-key` request header) and
+install the skills separately; the host must be reachable from the public internet.
+
+Do not also run `claude mcp add` (below) when you use the plugin — that registers the
+server a second time.
+
+## Install
 
 ### All skills
 
 ```bash
-npx skills add kubesense-ai/kubesense-mcp-skills --full-depth
+npx skills add kubesense-ai/kubesense-mcp-skills
 ```
 
 You will be asked which agents to install to and whether to install **project** (current
@@ -60,23 +93,22 @@ npx skills add kubesense-ai/kubesense-mcp-skills \
   --skill kubesense-alerts \
   --skill kubesense-dashboards \
   --skill kubesense-slo \
-  --skill kubesense-log-pipelines \
-  --full-depth
+  --skill kubesense-log-pipelines
 ```
 
 Just the dashboard generator:
 
 ```bash
-npx skills add kubesense-ai/kubesense-mcp-skills --skill kubesense-dashboards --full-depth
+npx skills add kubesense-ai/kubesense-mcp-skills --skill kubesense-dashboards
 ```
 
 ### Verify
 
 ```bash
-npx skills add kubesense-ai/kubesense-mcp-skills --list --full-depth
+npx skills add kubesense-ai/kubesense-mcp-skills --list
 ```
 
-Should report **14 skills**. If it says 1, the `--full-depth` flag is missing.
+Should report **15 skills**.
 
 ### Unattended installs
 
@@ -85,7 +117,7 @@ default — so `-y` alone always installs into the current directory. Pair it wi
 for a global install:
 
 ```bash
-npx skills add kubesense-ai/kubesense-mcp-skills --full-depth -g -y
+npx skills add kubesense-ai/kubesense-mcp-skills -g -y
 ```
 
 Coding agents (Claude Code, Cursor, …) are detected and run non-interactively whether or
@@ -96,6 +128,9 @@ Other useful flags: `--copy` copies files instead of symlinking; `-a claude-code
 a specific agent.
 
 ## Connect the MCP Server
+
+> Installed the [Claude Code plugin](#install-as-a-claude-code-plugin)? The server is already
+> connected — skip this section.
 
 Every skill except `kubesense-dashboards`, `kubesense-alerts` and `kubesense-slo` needs
 the KubeSense MCP server — those three work offline for generating JSON, but need it to
@@ -169,7 +204,10 @@ The **alert engine accepts a different set** from the query engine. See
 ## Repository Layout
 
 ```
-SKILL.md                          umbrella index (installable on its own)
+.claude-plugin/plugin.json        Claude Code plugin: URL + API key prompts, MCP server, skill list
+.claude-plugin/marketplace.json   makes this repo a plugin marketplace
+kubesense-skills/SKILL.md         umbrella index: which skill answers which question
+kubesense-setup/SKILL.md          plugin connection setup and troubleshooting
 kubesense-mcp/SKILL.md            hub: connection, tools, query contract
   references/field-catalog.md
   references/multi-query.md
@@ -198,6 +236,11 @@ Each top-level directory containing a `SKILL.md` is an independently installable
 with its own frontmatter `name`. Skills cross-reference each other by relative path but
 **degrade gracefully** — every skill states its own hard facts rather than depending on a
 sibling being installed.
+
+**Adding a skill means listing it in `.claude-plugin/plugin.json`.** The plugin loads only
+the paths in its `skills` array, so a new skill directory that
+is not listed there is silently missing from the plugin. `python3 scripts/check-plugin.py`
+fails when the two disagree.
 
 `drafts/` holds work-in-progress skills. Nothing in it has a `SKILL.md`, so the installer
 does not discover it and `--list` will not show it.

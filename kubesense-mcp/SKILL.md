@@ -33,6 +33,11 @@ each have to redefine it.
 Served by kubeapi at **`/mcp`** over Streamable HTTP, mounted outside the `/api` group.
 Same credentials as the REST API.
 
+With the KubeSense Claude Code plugin the server is already registered as
+`plugin:kubesense:kubesense`, from the URL and API key entered at install — do not add it
+again; [kubesense-setup](../kubesense-setup/SKILL.md) covers changing them. Without the
+plugin, register it by hand:
+
 ```bash
 # API key — recommended for agents, does not expire
 claude mcp add --scope user --transport http kubesense \
