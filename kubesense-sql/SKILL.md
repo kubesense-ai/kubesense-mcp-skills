@@ -119,9 +119,18 @@ WHERE $__timeFilter(timestamp) AND $__clusters AND type = 'ERROR'
 GROUP BY workload ORDER BY cnt DESC
 ```
 
-`$__timeFilter` takes the **column name** `timestamp` on both signals. Plain SQL time
-predicates work too (`WHERE timestamp >= now() - INTERVAL 1 HOUR`), but the macro keeps
-the query aligned with the window you passed.
+`$__timeFilter` takes the **column name** `timestamp` on both signals.
+
+**Every query needs the window in its `WHERE`**: `$__timeFilter(timestamp)`, or `timestamp`
+compared with both `$__fromTime` and `$__toTime`. `from_time` / `to_time` reach the SQL only
+through these macros, so without them the query reads all stored data, and the server
+refuses it. A fixed predicate such as `timestamp >= now() - INTERVAL 1 HOUR` does not count:
+set `from_time` / `to_time` instead.
+
+The server only checks that a macro is present, not that it bounds every row:
+
+- Put `OR` conditions in parentheses: `(a OR b) AND $__timeFilter(timestamp)`.
+- Each CTE, subquery or `UNION` arm that reads `logs` or `traces` needs its own.
 
 > [!NOTE]
 > String values in SQL use **single quotes** (`type = 'ERROR'`), unlike the KQL `query`
@@ -276,6 +285,8 @@ More patterns: [references/recipes.md](references/recipes.md).
 6. `duration_ms` (milliseconds) on traces. `duration` is rejected — do not carry a
    nanosecond threshold over from an old query.
 7. `timestamp` is valid on both signals even though discovery does not list it.
+   Every query needs `$__timeFilter(timestamp)`, or `timestamp` compared with both
+   `$__fromTime` and `$__toTime`, in `WHERE`. One without it is refused.
 8. Single quotes for string values — SQL, not the KQL `query` language.
 9. Attribute keys are never validated. All-empty column = wrong key, not missing data.
 10. An empty result set is an answer. Check the window before rewriting the query.
