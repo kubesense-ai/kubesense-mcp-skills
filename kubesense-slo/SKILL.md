@@ -29,19 +29,30 @@ The flow: `list-slos` / `get-slo-detail` → build the definition → `validate-
 `create-slo` or `update-slo`. The `definition` is the `POST /api/slo` body
 ([references/api-payloads.md](./references/api-payloads.md)), with these differences:
 
-- A member the API does not know is refused, as are a duplicate name, an unknown channel or
-  alert rule id, and a `warning_target_percentage` at or below the target.
-- A new SLO is always `active`. `evaluate_from` defaults to one window back.
+- A member the API does not know is refused (names are exact, inside the filters too), as are
+  a duplicate name, an unknown channel, an alert rule id that is unknown, deleted or hidden
+  from the caller, and a `warning_target_percentage` at or below the target.
+- A `time_slice` SLO needs `threshold_value` (send `0` if you mean 0). `operation` may be
+  lowercase or long-form (`lt`, `less_than`); the tools store it as `LT`.
+- A `slo_target_percentage` below 1 is accepted with a warning: `0.999` means 0.999%, not 99.9%.
+- A new SLO is always `active`; another `status` is ignored with a warning. `evaluate_from`
+  defaults to one window back.
 - `groupBy` and `fields` accept the catalog labels `get-fields` returns.
 
 **`update-slo` is a partial merge.** A member you leave out keeps its stored value. A member
 you send replaces the stored one **whole**: send a complete `good_events_filter` /
 `total_events_filter`, `alert_types` and `notification_channels`. `[]` removes the alerts or
-channels, and `null` removes the warning target. `get-slo-detail` returns neither
-`alert_types` nor `notification_channels`: before changing either, find the generated rules
-with `list-alert-rules`, or ask the user. Its field names (`target_pct`,
-`total_events_query`) are not the write names (`slo_target_percentage`,
-`total_events_filter`).
+channels, and `null` removes the warning target. Any other `null` is refused, because it would
+reset the stored value: leave the member out instead.
+
+`get-slo-detail` returns a `definition` in exactly the shape `update-slo` takes, with the
+write names (`slo_target_percentage`, `total_events_filter`, `alert_types`,
+`notification_channels`). Edit that and send it back: members equal to the stored values are
+ignored, so the round trip changes only what you edited, and an unchanged one writes nothing.
+The `slo` block beside it uses display names (`target_pct`, `total_events_query`); do not send
+those.
+
+Changing `slo_type` to `time_slice` needs `operation` and `threshold_value` in the same call.
 
 Read the active version first and pass it as `definition.expected_version`, so a change made
 since your read is refused. A change to what is measured (filters, `slo_type`, `metric`,
@@ -387,7 +398,7 @@ familiar 14.4× / 6× multi-window burn rates. They are recomputed on every upda
 | `groupBy` lists differing between good and total | Orphaned good groups are clamped; compliance reads as 100% for them |
 | Alert SLO with no `alert_ids` | Evaluator skips it (it would otherwise report a flawless 100% forever) |
 | `warning_target_percentage` **below** the target | Never warns — warning must be above target |
-| `time_slice` `operation` as a long form (`less_than`) or lowercase (`lt`) | Passes API validation, unreadable to the evaluator — **every slice scores as downtime**, 0% forever. Uppercase `GT`/`GTE`/`LT`/`LTE`/`EQ` only |
+| `time_slice` `operation` as a long form (`less_than`) or lowercase (`lt`) over REST | Passes API validation, unreadable to the evaluator — **every slice scores as downtime**, 0% forever. Uppercase `GT`/`GTE`/`LT`/`LTE`/`EQ` only (`create-slo` / `update-slo` convert it for you) |
 | `time_slice` `operation: "NEQ"` | Rejected at create, despite being offered in the UI's dropdown |
 | Metrics `by_count` with `by (…)` but an empty `groupBy` | Only the **first series** is counted; the rest vanish silently |
 | A hand-written rule carrying `slo_id` in its own labels | Deleted on the next `PUT /api/slo` along with the generated ones |
