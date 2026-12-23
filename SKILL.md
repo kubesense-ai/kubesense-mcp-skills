@@ -58,8 +58,9 @@ Every skill except `kubesense-dashboards`, `kubesense-alerts` and `kubesense-slo
 (which can generate JSON offline) needs the **KubeSense MCP server** connected. Those
 three need it for their validate and create tools, and for discovering real metric and
 field names — offline they fall back to JSON built from names the user supplies.
-`kubesense-slo` has no MCP tools at all: it drives the REST API directly, and uses the
-MCP query tools only to discover names.
+`kubesense-slo` uses the SLO tools (`list-slos`, `get-slo-detail`, `validate-slo-json`,
+`create-slo`, `update-slo`), which exist only when the server runs with KQL on; without
+them it falls back to the REST API.
 
 The MCP server is served by kubeapi at `/mcp` over Streamable HTTP and authenticates
 with the same credentials as the REST API.

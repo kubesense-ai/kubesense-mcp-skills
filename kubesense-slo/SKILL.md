@@ -2,7 +2,7 @@
 name: kubesense-slo
 description: Use when the user wants a KubeSense service level objective (SLO) created, read, changed or deleted, asks about an error budget or burn-rate alerting, wants a Datadog SLO ported, or has an SLO that saved fine but reports no data.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: kubesense
   repository: https://github.com/kubesense-ai/kubesense-mcp-skills
   tags: kubesense,slo,sli,error-budget,burn-rate,datadog-migration,reliability
@@ -15,17 +15,64 @@ An SLO here is a stored definition plus a background evaluator. Every
 ClickHouse, and emits Prometheus series (`kubesense_slo_*`). Compliance is then a
 rolling aggregate over `evaluation_window_days`.
 
-> [!IMPORTANT]
-> **There are no SLO MCP tools.** Logs, traces, metrics and alerts have them; SLOs
-> do not. Everything here is the **REST API** at `/api/slo`, authenticated exactly
-> like the MCP server (`x-api-key`, or `Authorization: Bearer <token>`). Use the
-> MCP query tools to *discover* metric and field names, then build the SLO body.
->
-> **So this skill needs two things an MCP connection does not give you**: a way to make
-> HTTP calls (a shell with `curl`, or an HTTP tool), and the API credentials as a value
-> you can put in a header — the MCP server's own credentials are not readable from
-> inside a tool call. An agent with MCP alone can still build and explain the payload,
-> and should say plainly that the user has to send it.
+## MCP Tools First
+
+| Tool | Does |
+|---|---|
+| `list-slos` | SLOs with status, compliance and budget; finds the id. Filters: `status`, KQL `query`; status counts in the header. No time window |
+| `get-slo-detail` | One SLO by `id`: definition, active `version`, figures per rollup window and per group. `version` reads an older definition |
+| `validate-slo-json` | Runs every write check on a `definition` without writing. Send `id` too to check an update. It runs no queries, so it says nothing about compliance |
+| `create-slo` | Creates the SLO from `definition` (needs approval) |
+| `update-slo` | Changes the members of `definition` on SLO `id` (needs approval) |
+
+The flow: `list-slos` / `get-slo-detail` → build the definition → `validate-slo-json` →
+`create-slo` or `update-slo`. The `definition` is the `POST /api/slo` body
+([references/api-payloads.md](./references/api-payloads.md)), with these differences:
+
+- A member the API does not know is refused (names are exact, inside the filters too), as are
+  a duplicate name, an unknown channel, an alert rule id that is unknown, deleted or hidden
+  from the caller, and a `warning_target_percentage` at or below the target.
+- A `time_slice` SLO needs `threshold_value` (send `0` if you mean 0). `operation` may be
+  lowercase or long-form (`lt`, `less_than`); the tools store it as `LT`.
+- A `slo_target_percentage` below 1 is accepted with a warning: `0.999` means 0.999%, not 99.9%.
+- A new SLO is always `active`; another `status` is ignored with a warning. `evaluate_from`
+  defaults to one window back.
+- `groupBy` and `fields` accept the catalog labels `get-fields` returns.
+
+**`update-slo` is a partial merge.** A member you leave out keeps its stored value. A member
+you send replaces the stored one **whole**: send a complete `good_events_filter` /
+`total_events_filter`, `alert_types` and `notification_channels`. `[]` removes the alerts or
+channels, and `null` removes the warning target. Any other `null` is refused, because it would
+reset the stored value: leave the member out instead.
+
+`get-slo-detail` returns a `definition` in exactly the shape `update-slo` takes, with the
+write names (`slo_target_percentage`, `total_events_filter`, `alert_types`,
+`notification_channels`). Edit that and send it back: members equal to the stored values are
+ignored, so the round trip changes only what you edited, and an unchanged one writes nothing.
+The `slo` block beside it uses display names (`target_pct`, `total_events_query`); do not send
+those.
+
+Changing `slo_type` to `time_slice` needs `operation` and `threshold_value` in the same call.
+
+Read the active version first and pass it as `definition.expected_version`, so a change made
+since your read is refused. A change to what is measured (filters, `slo_type`, `metric`,
+targets, `operation`, `threshold_value`, window, interval, `evaluate_from`) **starts a new
+version**: compliance starts again, and the old version stays readable. Say so before you
+call. Name, description, scope labels, `status`, `alert_types` and channels edit the current
+version.
+
+**There is no delete over MCP.** `{"status": "paused"}` stops evaluation; delete in the UI or
+with `DELETE /api/slo/{id}`.
+
+## The REST Fallback
+
+These tools exist only when the server runs with KQL on. Use the REST API at `/api/slo`,
+authenticated like the MCP server (`x-api-key`, or `Authorization: Bearer <token>`), when the
+tools are absent, to delete, or for what they lack (preview, time series).
+
+REST needs a way to make HTTP calls and the API credentials as a value you can put in a
+header; the MCP server's own credentials are not readable from a tool call. Without both,
+build and explain the payload, and say that the user has to send it.
 
 ## The Lifecycle
 
@@ -34,36 +81,39 @@ catch an SLO that stored cleanly and evaluates nothing.
 
 1. **Discover.** Real metric names (`get-available-metrics`, `get-metric-labels`) and
    real field names (`get-fields`). Channel ids for the burn-rate alerts
-   (`list-notification-channels`). Alert rule uuids if it is an alert SLO.
-2. **Construct** the body — the type, the two queries, the window, `alert_types`.
-3. **Preview** with `POST /api/slo/preview`, knowing what preview does and does not
-   check. A wildly wrong number is usually a filter bug. `no_data` **is not proof of
-   one** — a genuinely quiet service produces empty windows too; tell the two apart
-   before changing anything (step 6). For an **alert** SLO, pass `from_time`/`to_time`
-   explicitly: the default window reaches back before the rules existed, where the
-   absence of firing rows reads as perfect uptime.
-4. **Create** with `POST /api/slo` and keep the returned id. No id, no SLO.
-5. **Read back** with `GET /api/slo/{id}?current_time=…` and check the stored config is
-   what you sent — particularly `slo_type`, `operation`, and both `groupBy` lists.
-6. **Verify real buckets** after one or two evaluation intervals:
-   `GET /api/slo/{id}/metrics?from_time=…&to_time=…`, plus the SLO read-back.
-   - **`last_evaluated` advancing** between two reads is what proves the evaluator
-     picked the SLO up. Null, or frozen, means it never did — check `status`, the
-     interval, and the group cap.
-   - A **non-zero** `total_events` (or `total` slices/seconds) additionally proves the
-     query resolves and matches.
+   (`list-notification-channels`). Alert rule uuids if it is an alert SLO. `list-slos` so
+   you do not duplicate one.
+2. **Construct** the definition: the type, the two queries, the window, `alert_types`.
+3. **Check** with `validate-slo-json`, and run the same scope through `analyze-traces` /
+   `analyze-logs` / `analyze-metrics` to confirm the filter matches data. Over REST,
+   `POST /api/slo/preview` also estimates compliance. A wildly wrong number is usually a
+   filter bug. `no_data` **is not proof of one**: a quiet service produces empty windows
+   too, so tell the two apart before changing anything (step 6). For an **alert** SLO, pass
+   `from_time`/`to_time` to preview explicitly: the default window reaches back before the
+   rules existed, where the absence of firing rows reads as perfect uptime.
+4. **Create** with `create-slo` (REST: `POST /api/slo`) and keep the returned id. No id,
+   no SLO.
+5. **Read back** with `get-slo-detail` (REST: `GET /api/slo/{id}?current_time=…`) and check
+   the stored config is what you sent, particularly `slo_type`, `operation`, and both
+   `groupBy` lists.
+6. **Verify real buckets** after one or two evaluation intervals with `get-slo-detail`
+   (REST: `GET /api/slo/{id}/metrics?from_time=…&to_time=…`).
+   - A **non-zero** `total_events` proves the query resolves and matches.
+   - Status `evaluation_error` means the evaluator could not compute it, e.g. over the
+     group cap.
+   - Over REST, `last_evaluated` advancing between two reads proves the evaluator picked
+     the SLO up. Null, or frozen, means it never did: check `status` and the interval.
    - **Zero is not automatically a bug.** A quiet service legitimately produces empty
-     buckets — `no_data` for `by_count`, uptime for `time_slice`. Before touching the
-     SLO, query the same scope and window directly with `analyze-traces` /
-     `analyze-logs` / `analyze-metrics`: no rows there either means the telemetry is
-     absent, which is a different problem to fix somewhere else.
+     buckets (`no_data` for `by_count`, uptime for `time_slice`). Before touching the SLO,
+     query the same scope and window directly with the `analyze-*` tools: no rows there
+     either means the telemetry is absent, a different problem to fix somewhere else.
    - **Never widen the user's filter to make numbers appear.** That changes what is
      being measured into something nobody asked for. Report the empty result and what
      you checked.
-7. **Verify the generated alerts** if you set `alert_types` — they should exist as
-   rules named `"<SLO name> Fast Burn Rate"` and so on, with your channel ids.
-8. **Update or delete** with `PUT` (full body, id inside) or `DELETE /api/slo/{id}`,
-   then repeat steps 5–7. An update rebuilds the generated rules.
+7. **Verify the generated alerts** if you set `alert_types`: `list-alert-rules` should show
+   rules named `"<SLO name> Fast Burn Rate"` and so on, with your channels.
+8. **Update** with `update-slo` (REST: `PUT /api/slo`, full body with the id inside), then
+   repeat steps 5–7. An update rebuilds the generated rules.
 
 ## The Three SLI Types
 
@@ -102,15 +152,17 @@ Time Slices" and "By Uptime".
 
 | The user is asking… | Do this |
 |---|---|
-| "create an SLO for X" | build the `POST /api/slo` body — [references/api-payloads.md](./references/api-payloads.md) |
-| "will this SLO pass?" / "what would compliance have been?" | `POST /api/slo/preview` **before** creating — it costs nothing and stores nothing, but it is an estimate, not a replay ([limits](./references/api-payloads.md#preview--always-do-this-first)) |
-| "what SLOs do we have / which are breached?" | `POST /api/slo/list?status=active&current_time=…`, or `POST /api/slo/stats` |
-| "why is this SLO burning budget?" | `GET /api/slo/{id}/burn-rate/timeseries`, then [kubesense-traces](../kubesense-traces/SKILL.md) / [kubesense-logs](../kubesense-logs/SKILL.md) on the same filter |
+| "create an SLO for X" | `validate-slo-json`, then `create-slo` — payloads in [references/api-payloads.md](./references/api-payloads.md) |
+| "change the target / filter / alerts", "pause it" | `get-slo-detail`, `validate-slo-json` with `id`, then `update-slo` |
+| "delete this SLO" | UI, or `DELETE /api/slo/{id}`; no MCP tool |
+| "will this SLO pass?" / "what would compliance have been?" | REST `POST /api/slo/preview` **before** creating — it costs nothing and stores nothing, but it is an estimate, not a replay ([limits](./references/api-payloads.md#preview--always-do-this-first)) |
+| "what SLOs do we have / which are breached?" | `list-slos` (REST: `POST /api/slo/list?status=active&current_time=…`, or `POST /api/slo/stats`) |
+| "why is this SLO burning budget?" | `get-slo-detail` for burn rate per window and group (REST: `GET /api/slo/{id}/burn-rate/timeseries` over time), then [kubesense-traces](../kubesense-traces/SKILL.md) / [kubesense-logs](../kubesense-logs/SKILL.md) on the same filter |
 | "alert me when the budget burns" | `alert_types` on the SLO — do **not** hand-write burn-rate alert rules |
 | "port our Datadog SLOs" | [references/datadog-migration.md](./references/datadog-migration.md) |
 | "put SLOs on a dashboard" | [kubesense-dashboards](../kubesense-dashboards/SKILL.md) — `panelType: "slo"` |
 
-## Endpoints
+## REST Endpoints
 
 All under `/api/slo`, RBAC module `slo`. Create/update/delete additionally need
 **write** access on that module.
@@ -182,7 +234,7 @@ Rules of the body:
 - `operation` / `threshold_value` are the **time_slice condition only**. `by_count`
   ignores them; fold a latency cutoff into the good query as a duration filter
   instead.
-- Update is a **full replace**: `PUT /api/slo` writes every column from the body, so
+- A REST update is a **full replace** (`update-slo` merges instead): `PUT /api/slo` writes every column from the body, so
   send the whole object (read it back with `GET /api/slo/{id}` first), and put the
   id in the body as `id`.
 
@@ -273,8 +325,8 @@ joined on group identity.
   exactly how you get them onto the series.
 - Field names are sanitised to valid Prometheus label names: anything outside
   `[a-zA-Z0-9_]` becomes `_`, so `service.name` → `service_name`.
-- **Hard cap of 100 groups.** Past that the evaluator *skips the whole bucket* and
-  logs it — the SLO silently stops producing data. Never group by `pod`, `instance`,
+- **Hard cap of 1000 groups.** Past that the evaluator stops scoring the SLO and its status
+  becomes `evaluation_error`. An alert SLO over the cap falls back to one group per rule. Never group by `pod`, `instance`,
   `trace_id` or any unbounded field.
 - Groups on the good side that have no matching total group are clamped away, with a
   warning. Keep the two `groupBy` lists identical.
@@ -342,17 +394,17 @@ familiar 14.4× / 6× multi-window burn rates. They are recomputed on every upda
 | `/list` or `GET /{id}` without `current_time` | 500 |
 | `selectedMode` omitted | **Silently treated as `traces`** — a metrics SLI with only `promql` set queries traces and finds nothing |
 | Query-tool field names (`service`, `type`) in `unified_filter` | Errors on every evaluation; the SLO sits at `no_data` |
-| `groupBy` resolving to > 100 groups | Every bucket skipped — no data, no error surfaced in the UI |
+| `groupBy` resolving to > 1000 groups | Buckets not scored; status `evaluation_error` |
 | `groupBy` lists differing between good and total | Orphaned good groups are clamped; compliance reads as 100% for them |
 | Alert SLO with no `alert_ids` | Evaluator skips it (it would otherwise report a flawless 100% forever) |
 | `warning_target_percentage` **below** the target | Never warns — warning must be above target |
-| `time_slice` `operation` as a long form (`less_than`) or lowercase (`lt`) | Passes API validation, unreadable to the evaluator — **every slice scores as downtime**, 0% forever. Uppercase `GT`/`GTE`/`LT`/`LTE`/`EQ` only |
+| `time_slice` `operation` as a long form (`less_than`) or lowercase (`lt`) over REST | Passes API validation, unreadable to the evaluator — **every slice scores as downtime**, 0% forever. Uppercase `GT`/`GTE`/`LT`/`LTE`/`EQ` only (`create-slo` / `update-slo` convert it for you) |
 | `time_slice` `operation: "NEQ"` | Rejected at create, despite being offered in the UI's dropdown |
 | Metrics `by_count` with `by (…)` but an empty `groupBy` | Only the **first series** is counted; the rest vanish silently |
 | A hand-written rule carrying `slo_id` in its own labels | Deleted on the next `PUT /api/slo` along with the generated ones |
 | Alert SLO with `evaluate_from` before its rules existed | Backfills **invented perfect uptime** — it is not recorded as no-data |
 | Editing a generated burn-rate rule | Reverted on the next `PUT /api/slo` |
-| `PUT` with a partial body | Full replace — unsent fields are written as their zero values |
+| REST `PUT` with a partial body | Full replace — unsent fields are written as their zero values |
 | `evaluation_window_days` not a multiple of 7 and > 31 (e.g. 90) | Works over the API, but the UI's period input (1–31 × day/week) cannot represent it, so a later edit in the UI fails validation |
 
 ## Missing-Data Semantics Differ By Type — Deliberately
@@ -393,20 +445,21 @@ of "this number looks wrong".
 2. Filter logs and traces with `kql`, in catalog labels (`service`, `type`). Only a
    `unified_filter` uses the **alert engine's** names: `app_service`, not `service`;
    `level`, not `type`.
-3. Always `POST /api/slo/preview` before creating, and show the user the compliance
-   and budget numbers it returns. Preview is free and stores nothing.
+3. Always `validate-slo-json` before `create-slo` / `update-slo`. Over REST,
+   `POST /api/slo/preview` first and show the user the compliance and budget it returns.
 4. Set `selectedMode` explicitly on both filters. The default is `traces`.
 5. `evaluation_time_interval_seconds > 0` and `status: "active"`, always.
-6. Keep `groupBy` identical on good and total, and bounded well under 100 groups — and
+6. Keep `groupBy` identical on good and total, and bounded well under 1000 groups — and
    set it even on a metrics SLI, where `by (…)` alone leaves you with one series.
 7. Never hand-write burn-rate alert rules — use `alert_types`, and verify the channel
    ids exist first.
-8. `PUT` sends the **whole** object; read the SLO back before editing it.
+8. Read the SLO before editing it. `update-slo` takes only the members you change (each
+   whole, with `expected_version`); REST `PUT` takes the **whole** object.
 9. `time_slice` operators are uppercase `GT`, `GTE`, `LT`, `LTE`, `EQ`. Nothing else
    works end to end.
 10. State the missing-data semantics for the type you built — and for an alert SLO, set
    `evaluate_from` to when its rules started existing.
-11. Never claim an SLO was created unless `POST /api/slo` returned an id — and never
+11. Never claim an SLO was created unless `create-slo` or `POST /api/slo` returned an id — and never
    call it working until a real bucket came back with events (step 6).
 12. A logs SLI (`selectedMode: "logs"`) is a row count, for both `by_count` and
    `time_slice`. Never give it a percentile or another aggregation over a log field.
