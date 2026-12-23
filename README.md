@@ -10,24 +10,26 @@ skill for the tool layer they share.
 
 | Skill | Description |
 |---|---|
-| **kubesense-mcp** | Tool layer — connection, auth, full tool inventory, the WHERE/field-name contract |
+| **kubesense-mcp** | Tool layer — connection, auth, full tool inventory, the KQL filter / field-name contract |
 | **kubesense-logs** | Search and aggregate logs |
 | **kubesense-traces** | Spans, latency percentiles, error rates, distributed traces |
 | **kubesense-metrics** | PromQL/MetricsQL over Kubernetes and infrastructure metrics |
 | **kubesense-rum** | Real user monitoring: sessions, views, actions, errors, resources, long tasks |
+| **kubesense-llm** | LLM observability: LLM traces and spans, tokens, cost, model latency |
 | **kubesense-sql** | Raw ClickHouse SQL over logs and traces — joins, CTEs, window functions |
 | **kubesense-spl** | SPL — the piped log query language, and its inverted field contract |
 | **kubesense-infra** | Clusters, nodes, pods, workloads, infra failures, recent deploys |
-| **kubesense-alerts** | List/investigate/create alerts, generate import JSON, migrate Datadog monitors |
+| **kubesense-alerts** | List/investigate/create/edit alerts, generate import JSON, migrate Datadog monitors |
 | **kubesense-dashboards** | Create or edit dashboards, or generate preset JSON to import |
 | **kubesense-slo** | SLOs: error budgets, burn-rate alerting, Datadog SLO migration |
+| **kubesense-log-pipelines** | List/read/test/create/edit log pipelines — ingestion-time parse, mask, drop, enrich |
 
 ## Install
 
 > [!IMPORTANT]
 > **Always pass `--full-depth`.** This repo has a root `SKILL.md` (the umbrella index), and
 > the installer stops there unless told to search deeper — so without the flag it finds
-> **1** skill instead of **12**, and does so *silently*. Every command below includes it.
+> **1** skill instead of **14**, and does so *silently*. Every command below includes it.
 >
 > `references/` directories are **not** the reason for the flag. They are copied
 > automatically as part of a skill, nested subdirectories included.
@@ -51,12 +53,14 @@ npx skills add kubesense-ai/kubesense-mcp-skills \
   --skill kubesense-traces \
   --skill kubesense-metrics \
   --skill kubesense-rum \
+  --skill kubesense-llm \
   --skill kubesense-sql \
   --skill kubesense-spl \
   --skill kubesense-infra \
   --skill kubesense-alerts \
   --skill kubesense-dashboards \
   --skill kubesense-slo \
+  --skill kubesense-log-pipelines \
   --full-depth
 ```
 
@@ -72,7 +76,7 @@ npx skills add kubesense-ai/kubesense-mcp-skills --skill kubesense-dashboards --
 npx skills add kubesense-ai/kubesense-mcp-skills --list --full-depth
 ```
 
-Should report **12 skills**. If it says 1, the `--full-depth` flag is missing.
+Should report **14 skills**. If it says 1, the `--full-depth` flag is missing.
 
 ### Unattended installs
 
@@ -118,8 +122,8 @@ claude mcp add --scope user --transport http kubesense \
 Verify with `GET /mcp_health`, then ask your agent to call `get-current-user` — it
 returns the identity the session resolved to and needs no arguments.
 
-Access is scoped by the same RBAC as the UI: `logs`, `traces`, `infrastructure`, `rum`, and
-`alerts` modules are resolved per tool call. A permission error names the module.
+Access is scoped by the same RBAC as the UI: `logs`, `traces`, `infrastructure`, `rum`, `llm`,
+`alerts` and log pipelines (`log_rule_group`) modules are resolved per tool call. A permission error names the module.
 
 ## Which Skill Do I Want?
 
@@ -129,10 +133,12 @@ Access is scoped by the same RBAC as the UI: `logs`, `traces`, `infrastructure`,
 | "p99 latency by service", "which hop is slow" | kubesense-traces |
 | "memory usage", "am I near the limit" | kubesense-metrics |
 | "how slow is the checkout page", "which browsers crash", "sessions with errors" | kubesense-rum |
+| "which LLM calls failed", "token usage by model", "what do LLM calls cost" | kubesense-llm |
 | "what's running", "why is this pod restarting", "did we deploy" | kubesense-infra |
 | "alert me when 5xx > 1%", "what's firing", "port this Datadog monitor" | kubesense-alerts |
 | "build a dashboard for the payments service" | kubesense-dashboards |
 | "are we meeting 99.9%", "error budget", "port our Datadog SLOs" | kubesense-slo |
+| "mask card numbers in logs", "drop health-check logs", "parse nginx lines at ingestion", "edit the checkout log pipeline" | kubesense-log-pipelines |
 | "this alert fired, what's wrong?" | kubesense-alerts, then kubesense-infra |
 
 ## Field Names: The One Thing To Know
@@ -153,7 +159,8 @@ rejects storage names at every input slot rather than silently returning nothing
 Run `get-fields` with `signal: "logs"` or `"traces"` to get the authoritative list for your window — attribute
 keys are window-scoped and differ between deployments.
 
-RUM has six event types (`rum_session` … `rum_long_task`), each with its own field set; see
+RUM has six event types (`rum_session` … `rum_long_task`), each with its own field set, and every
+RUM query names an application type (`browser` or `mobile`); see
 [kubesense-rum](./kubesense-rum/SKILL.md).
 
 The **alert engine accepts a different set** from the query engine. See
@@ -172,6 +179,7 @@ kubesense-metrics/SKILL.md
   references/metric-catalog.md
 kubesense-rum/SKILL.md
   references/field-catalog.md       hand-maintained; mirrors kubeapi rum_catalog.go
+kubesense-llm/SKILL.md
 kubesense-infra/SKILL.md
 kubesense-alerts/SKILL.md
   references/import-json.md
@@ -181,6 +189,8 @@ kubesense-dashboards/SKILL.md
 kubesense-slo/SKILL.md
   references/api-payloads.md
   references/datadog-migration.md
+kubesense-log-pipelines/SKILL.md
+  references/processors.md
 drafts/                           not installable — see drafts/README.md
 ```
 

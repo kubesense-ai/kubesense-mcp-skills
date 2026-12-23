@@ -1,8 +1,8 @@
 ---
 name: kubesense-metrics
-description: Query Kubernetes, infrastructure and cloud-provider metrics from KubeSense with PromQL/MetricsQL — metric discovery, label inspection, the metric families KubeSense actually collects (kube-state-metrics, cAdvisor, node-exporter, OTel hostmetrics, DCGM GPU, JVM, and AWS/GCP/Azure/MongoDB Atlas/Confluent/Kong cloud resources), and the label conventions (clusterId, kubesense_cloud_resource_metric) needed to write a query that returns data, plus a reference for every MetricsQL function.
+description: Use when the user asks KubeSense about CPU, memory, disk, network, GPU, JVM, saturation or capacity of pods, nodes or cloud resources (AWS, GCP, Azure, MongoDB Atlas, Confluent, Kong), writes or debugs a PromQL/MetricsQL query, gets an empty metrics result, or asks which cloud accounts are connected.
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
   author: kubesense
   repository: https://github.com/kubesense-ai/kubesense-mcp-skills
   tags: kubesense,metrics,promql,metricsql,prometheus,kube-state-metrics,cadvisor,node-exporter,gpu,jvm,interval-macros,cloud,aws,gcp,azure,cloudwatch,mongodb-atlas,confluent,kong
@@ -18,9 +18,9 @@ for connection and auth.
 
 | Tool | Purpose | Notes |
 |---|---|---|
-| `get-available-metrics` | List metric names | `search_keywords` are **AND**-matched, case-insensitive substrings |
-| `get-metric-labels` | List label names on one metric | `name` required |
-| `analyze-metrics` | Execute PromQL | `from_time`, `to_time`, `query_type`, `promql` all required |
+| `get-available-metrics` | List metric names | `search_keywords` are **AND**-matched, case-insensitive substrings; at most `limit` names (default 200, max 5000) |
+| `get-metric-labels` | List label names on one metric, or one label's values | `name` required; `label` switches to that label's values |
+| `analyze-metrics` | Execute PromQL | `from_time`, `to_time`, `promql` required; `query_type` defaults to `range` |
 
 All three resolve RBAC against the **`infrastructure`** module — a permission error here
 means the caller lacks infrastructure access, not that the metric is missing.
@@ -38,17 +38,22 @@ get-available-metrics  →  get-metric-labels  →  analyze-metrics
 
 `get-available-metrics` defaults to the **last 1 hour**. A sparse metric that reported
 90 minutes ago will not appear — widen `from_time`/`to_time` before concluding it does
-not exist.
+not exist. If the store refuses a wide window, the header says `window_fallback=7d`: only the
+last 7 days were searched, and an older metric can still be queried by name.
 
 ```json
 { "search_keywords": ["container", "memory"], "limit": 40 }
 ```
 
 Both keywords must appear in the name, so `["container","memory"]` matches
-`container_memory_working_set_bytes` but not `container_cpu_usage_seconds_total`.
+`container_memory_working_set_bytes` but not `container_cpu_usage_seconds_total`. When no
+name has every word, names with any word come back and the header reads `match=any`.
+`truncated=true` means more matched: add keywords.
 
-`get-metric-labels` returns **label names only**, not values. To see values, query the
-metric with `analyze-metrics` and read the series labels off the result.
+`get-metric-labels` returns label **names**. Pass `label` to list that label's **values**
+(`limit` default 200, max 5000), for example `{"name": "kube_pod_info", "label": "namespace"}`,
+instead of running a throwaway `count by (label)` query. `series=none` in the header means
+the metric has no series in the window.
 
 ## Label Conventions (the #1 cause of empty results)
 
@@ -91,7 +96,13 @@ the OTel family splits it into `process_pid`, `process_command_line`, and
 
 - `query_type: "range"` → a time series (trends). `"instant"` → one scalar per series
   (totals, current state, top-N).
-- **Step is computed for you**: `max(window/30, 15)` seconds. You cannot set it.
+- `query_type` defaults to `range`.
+- **Step** defaults to `max(window/30, 15)` seconds; pass `step_seconds` for a finer one
+  (more than 11000 points per series is refused). `step` is accepted as an alias.
+- **At most `limit` series come back** (default 100, max 1000), those with the largest
+  values. `total_series` says how many the store returned and `truncated=true` that some were
+  dropped: aggregate with `sum by (...)` or pick with `topk()` / `bottomk()` rather than
+  raising `limit`.
 
 ### Interval macros
 
@@ -261,7 +272,15 @@ For the metric families KubeSense collects — exact names for pods, containers,
 workloads, PVCs, network, GPU, JVM, and process metrics — read
 **[references/metric-catalog.md](./references/metric-catalog.md)**. For AWS, GCP, Azure,
 MongoDB Atlas, Confluent Cloud and Kong resource metrics, read
-**[references/cloud-metric-catalog.md](./references/cloud-metric-catalog.md)**.
+**[references/cloud-metric-catalog.md](./references/cloud-metric-catalog.md)**. Synthetic
+check results arrive as `kubesense_synthetics_*` series (run counts, run and phase
+durations, monitor status) — listed with their labels in
+[kubesense-alerts → Synthetics Rules](../kubesense-alerts/SKILL.md#synthetics-rules).
+KubeSense's own query usage arrives as `kubesense_query_*` series (per-minute query counts,
+failures, duration histogram in ms, bytes and rows read, labelled `email`, `role`, `module`,
+`origin`, `feature`). Each sample is one minute's total, so sum windows with
+`sum_over_time` — never `rate()`. Listed in
+[kubesense-alerts → Query Usage Rules](../kubesense-alerts/SKILL.md#query-usage-rules).
 
 Treat the catalog as *what to expect*, not a substitute for discovery: which families
 are present depends on the cluster's collectors, and application metrics are entirely

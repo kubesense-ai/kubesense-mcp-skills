@@ -11,12 +11,12 @@ The complete, exact field catalog the KubeSense MCP server accepts. Source of tr
 **Type the "Label" column.** The "Storage column" is what the backend uses internally; it
 is **rejected** at every input slot with a message naming the correct label.
 
-Input slots this applies to: `where`, `required_fields`, `group_by_fields`, `fields`,
+Input slots this applies to: `query`, `required_fields`, `group_by_fields`, `fields`,
 `sort_by`.
 
 ---
 
-## Logs — 16 fields
+## Logs — 17 fields
 
 | Label (type this) | Storage column | Type | Enum values | Notes |
 |---|---|---|---|---|
@@ -24,24 +24,25 @@ Input slots this applies to: `where`, `required_fields`, `group_by_fields`, `fie
 | `instance` | `pod_name` | string | | pod |
 | `container` | `container_name` | string | | |
 | `node` | `host` | string | | **not `node_name`** |
-| `workload` | `workload` | string | | app name — logs have no `service` |
+| `workload` | `workload` | string | | Kubernetes workload |
+| `service` | `service` | string | | application name; same label as on traces |
 | `namespace` | `namespace` | string | | |
-| `cluster` | `cluster` | string | | |
-| `body` | `body` | string | | message text — **cannot be a group-by** |
+| `domain` | `cluster` | string | | say "domain" to users |
+| `body` | `body` | string | | message text; group by `pattern`, not `body`, for "top errors" |
 | `format` | `format` | string | `json` `klog` `nginx` | lowercase |
 | `source` | `source` | string | | |
 | `region` | `region` | string | | |
 | `app_version` | `app_version` | string | | |
 | `env_type` | `env_type` | string | | |
 | `timestamp` | `timestamp` | string | | hidden from discovery, still accepted |
-| `pattern_id` | `pattern_id` | string | | hidden; group by this to cluster similar messages |
+| `pattern` | derived from `body` | string | | hidden, **group-by only**: the body with timestamps, IDs and numbers masked. Needs a `query`. Rejected in any `query` (search-logs, analyze, create-alert) and in `search-logs` `required_fields`; allowed only in `group_by_fields` of analyze-logs / analyze-telemetry, or as an `execute-sql` column |
 | `body_length` | `body_length` | **float** | | hidden; the only numeric log field |
 
-**13 advertised by discovery** (sorted): `app_version`, `body`, `cluster`, `container`,
-`env_type`, `format`, `instance`, `namespace`, `node`, `region`, `source`, `type`,
-`workload`.
+**14 advertised by discovery** (sorted): `app_version`, `body`, `container`, `domain`,
+`env_type`, `format`, `instance`, `namespace`, `node`, `region`, `service`, `source`,
+`type`, `workload`.
 
-**Hidden but accepted**: `timestamp`, `pattern_id`, `body_length`. Discovery filters them
+**Hidden but accepted**: `timestamp`, `pattern` (group-by only), `body_length`. Discovery filters them
 out, validation does not — a documented asymmetry you can rely on.
 
 **The four renames**: `type`→`level`, `instance`→`pod_name`, `container`→`container_name`,
@@ -68,7 +69,7 @@ out, validation does not — a documented asymmetry you can rely on.
 | `protocol` | `protocol_type` | string | `HTTP` `gRPC` `TCP` `MongoDB` `Redis` `MySQL` `PostgreSQL` | |
 | `source` | `source` | string | `eBPF` `OTel` | |
 | `request_type` | `is_external` | **bool** | | no grouping |
-| `duration` | `duration` | **float** | | hidden from discovery, accepted. **ms in, ns out** |
+| `duration_ms` | `duration` | **float** | | **milliseconds** in `query`, operands, results and rows. Bare `duration` is the legacy nanosecond field. Not for alerts: `create-alert` rejects it as an operand or group-by (use `duration`, nanoseconds); only an alert's `query` takes it |
 | `trace_id` | `trace_id` | string | | no grouping; sets free-search |
 | `span_id` | `span_id` | string | | no grouping; sets free-search |
 | `issue_id` | `issue_id` | string | | no grouping; join key to `trace_issues` |
@@ -95,7 +96,7 @@ out, validation does not — a documented asymmetry you can rely on.
 `region`, `request_type`, `resource`, `role`, `server`, `server_namespace`, `service`,
 `source`, `span_id`, `status`, `status_code`, `trace_id`, `workload`.
 
-**Hidden but accepted**: `timestamp`, `duration`, `primary_*`, `associate_*`.
+**Hidden but accepted**: `timestamp`, `primary_*`, `associate_*`.
 
 **The renames**: `service`→`app_service`, `instance`→`pod_name`,
 `container`→`container_name`, `method`→`subtype`, `status_code`→`return_code`,
@@ -113,9 +114,9 @@ The traps, side by side:
 |---|---|---|---|
 | severity / outcome | `type` = `ERROR` | `status` = `error` | **No — name and casing** |
 | node | `node` (→ `host`) | `node_name` | **No — label and column** |
-| service identity | *does not exist* | `service` | **Traces only** |
+| service identity | `service` | `service` | Yes |
 | message text | `body` | *does not exist* | **Logs only** |
-| latency | *does not exist* | `duration` | **Traces only** |
+| latency | *does not exist* | `duration_ms` | **Traces only** |
 | pod | `instance` | `instance` | Yes |
 | container | `container` | `container` | Yes |
 | namespace / workload / cluster | same | same | Yes |
@@ -126,15 +127,11 @@ The traps, side by side:
 Confirmed failures from carrying names across signals:
 
 ```
-service = checkout   on logs    → unknown field "service" for signal=logs
+cluster = prod       on logs    → "cluster" is a storage column; use the catalog label "domain"
 node = node-1        on traces  → unknown field "node" for signal=traces
 pod = my-pod         on either  → unknown field "pod"      (it is "instance")
 observation_point = x on traces → unknown field "observation_point"
-duration_ms > 500    on traces  → unknown field "duration_ms"
 ```
-
-`observation_point` is worth calling out: the `search-traces` tool description suggests
-pinning it for exhaustive pagination, but it is not in the catalog and is rejected.
 
 ---
 
@@ -152,11 +149,11 @@ Act on the suggestion — do not retry the same name.
 **Unknown field:**
 
 ```
-unknown field "service" for signal=logs; call get-fields with signal=logs to
+unknown field "svc" for signal=logs; call get-fields with signal=logs to
   discover valid fields (attributes carry an @ prefix)
 ```
 
-Errors are prefixed by the slot that failed: `where clause: …`,
+Errors are prefixed by the slot that failed: `query: …` (a KQL error carries its code and position, `query: unknown_field: unknown field svc for logs (at 0-3)`),
 `required_fields[0]: …`, `group_by_fields[0]: …`, `fields[0]: …`, `sort_by: …`.
 
 ---
@@ -169,24 +166,24 @@ a single attribute entry.
 
 | Where | Syntax | Works? |
 |---|---|---|
-| `where`, logs | `@user.id = abc-123` | ✅ |
-| `where`, traces | `@db.system = postgresql` | ❌ **rejected** as unknown field |
+| `query`, logs | `@user.id:abc-123` | ✅ |
+| `query`, traces | `@db.system:postgresql` | ✅ |
 | `group_by_fields` / `fields` / `required_fields` / `sort_by`, both signals | `{"field": "db.system", "is_attribute": true}` | ✅ |
 
 Discovery reports the key **bare** in the `field` column with `is_attribute=true`; the `@`
 appears only in the `example` cell.
 
-**Log attribute operators**: `=` `!=` `IN` `<` `>` `<=` `>=` `LIKE` `ILIKE`. Unquoted
-numerics are coerced, so `@latency > 100` compares numerically.
+**Attribute forms** (both signals): `@k:value`, `@k:(a OR b)`, `@k:val*`, `@k:~val*`,
+`@k>n`, `@k>=n`, `@k<n`, `@k<=n`, `-@k:value`, `@k:*` (the attribute is set). A key that holds
+numbers, text or both takes every operator: `@latency>200` reads a number or text such as
+`"250"`, and `@latency:*20*` matches the number 20 as text. A value that is not a number
+matches neither a comparison nor its negation. On logs and events, `-@k:v` and negated
+patterns and comparisons need the key to exist.
 
-**Trace attributes** are stored as parallel `attribute_names[]`/`attribute_values[]` arrays
-and are always string-typed. The parser is supposed to remap `=`/`IN`/`LIKE` to
-`ARRAY_MAP*` operators, but it clears the attribute marker in the process, so the field
-then fails column validation — hence the WHERE rejection above. Group-by is unaffected.
+Trace attributes are stored as parallel `attribute_names[]`/`attribute_values[]` arrays and
+are string-typed; the server maps the forms above onto them. Group-by is unaffected.
 
-`exist(@field)` is broken on both signals: it emits an `EXIST` operator carrying a value,
-which the validator rejects (`operator "EXIST" takes no values (got 1)`). `NOT_EXIST` has
-no syntax at all. There is no working existence check.
+There is an existence check: `@field:*`. Its negation is `-@field:*`.
 
 ---
 
@@ -196,32 +193,29 @@ Touching any of these fields routes the query to the **raw table** instead of th
 pre-aggregated rollups — slower, but the only way to see message text or per-span detail:
 
 - logs: `body`, `trace_id`, `span_id`, any attribute
-- traces: `duration`, `trace_id`, `span_id`, `reason`, any attribute
+- traces: `duration_ms`, `trace_id`, `span_id`, `reason`, any attribute
 
 It is computed automatically and reported as `is_free_search` in the output header.
-Column-only filters stay on the fast rollup path. This is also why `duration` filters make
+Column-only filters stay on the fast rollup path. This is also why `duration_ms` filters make
 a trace query noticeably slower.
 
 ---
 
-## Operator Availability vs Advertised
+## Forms Advertised vs Accepted
 
-Discovery's `operators` column reflects an internal catalog that is **broader than the
-WHERE parser**.
+`get-fields` lists the KQL **forms** each field takes in its `forms` column (a token that
+points at a `# forms.<token>=...` legend line, with `<f>` for the field name). Those are
+the forms the compiler accepts for that field, no more and no fewer, so a form that is not
+listed is an error with the field and the position: for example a range on a text field, or
+a wildcard on a RUM field that cannot take one.
 
-**Parseable in a WHERE string:** `=` `!=` `<` `>` `<=` `>=` `LIKE` `ILIKE` `SUBSTR_ILIKE`
-`IN`
+Rules the grammar adds:
 
-**Advertised but with no WHERE syntax** — these fail to parse: `HAS_TOKEN`, `HAS_ALL`,
-`HAS_ANY`, `NOT_HAS_ANY`, `LIKE_AND`, `ILIKE_AND`, `ILIKE_LOG`, `ILIKE_LOG_AND`,
-`SUBSTR_ILIKE_AND`, `IS_IP_ADDRESS`, `NOT_IS_IP_ADDRESS`, `EXIST`, `NOT_EXIST`, and the
-whole `ARRAY_MAP*` family.
-
-Other parser constraints:
-
-- Bare values allow only `[A-Za-z0-9_.-]`. Anything with `/`, `:`, `%`, or a space must be
-  **double-quoted**: `resource = "/api/v1"`, `timestamp > "2026-07-30T10:00:00Z"`.
-- `NOT IN` is not a leaf operator — write `NOT (field IN (...))`.
-- Trace `IN` values stay strings: `status_code IN (500, 502)` → `"500"`, `"502"`.
-- `duration` is the only trace field whose value is coerced to a number (and scaled ×1e6
-  from ms to ns). Every other trace value stays a string.
+- Quote a value that has a space or a colon: `resource:"/api/v1"`, `@msg:"a b"`.
+- Negate a list with `-field:(a OR b)`; there is no `NOT IN`.
+- `duration_ms` takes numbers in milliseconds (`duration_ms>250`, decimals allowed); every
+  other trace column is text or an enum.
+- `body` on logs is a word match: `body:timeout`; `body:*timeout*` is a substring. Both
+  ignore case. A word alone, `timeout`, means `body:timeout`; on other signals it is an error.
+- `AND` binds tighter than `OR`, and a space is `AND`: `type:ERROR OR namespace:a service:b`
+  reads as `type:ERROR OR (namespace:a AND service:b)`. Add parentheses when you mean otherwise.

@@ -1,11 +1,11 @@
 ---
 name: kubesense-alerts
-description: Work with KubeSense alerts — survey what is firing, inspect a rule's breaching condition and history, and create rules either via the create-alert MCP tool or as import JSON over metrics, logs, and traces. Includes validate-alert-json for checking hand-built rule JSON, the alert engine's own field allow-lists, which differ from the query engine's, and translating Datadog monitors. Also covers multi-query formula rules, composite AND/OR conditions (bands, cross-query joins with join_by), two-level warning/critical thresholds, the Alert. placeholder namespace, manual resolve, and maintenance windows.
+description: Use when the user asks which KubeSense alerts are firing, why an alert fired or paged nobody, wants an alert rule created, edited or resolved ("alert me when…"), needs alert import JSON built or validated, wants a Datadog monitor converted, wants to alert on RUM (frontend errors, Web Vitals), synthetic checks or KubeSense query usage (who queries how much or how slowly), or is setting up a maintenance window.
 metadata:
-  version: "2.4.1"
+  version: "3.0.0"
   author: kubesense
   repository: https://github.com/kubesense-ai/kubesense-mcp-skills
-  tags: kubesense,alerts,alerting,monitors,thresholds,datadog-migration,promql,notification-channels,composite-conditions
+  tags: kubesense,alerts,alerting,monitors,thresholds,datadog-migration,promql,notification-channels,composite-conditions,rum,synthetics,query-usage,tco
 ---
 
 # KubeSense Alerts
@@ -15,6 +15,10 @@ Two distinct jobs, don't confuse them:
 - **Reading** alerts — what's firing, what breached, is it chronic. Pure MCP tool calls.
 - **Creating** alerts — either the `create-alert` MCP tool (validated, one rule) or
   **import JSON** (reviewable in the UI, supports bulk).
+- **Editing** an existing rule — `update-alert`, partial, with a version token.
+
+Every write is **validate, then write**: `validate-alert-json` previews `create-alert` and
+`update-alert` with no approval prompt.
 
 ## Routing
 
@@ -25,34 +29,43 @@ Two distinct jobs, don't confuse them:
 | "this alert fired — what broke?" | `get-alert-details` for the scope, then [kubesense-infra](../kubesense-infra/SKILL.md) for changes and infra failures |
 | "is this flapping or new?" | `get-alert-history` |
 | "has this been root-caused before?" | `find-investigation-for-alert` |
-| "create an alert when…" (one rule, agent applies it) | `create-alert` MCP tool |
+| "root-cause this alert for me" (not investigated, or the user asks for a full run) | `start-investigation` with `alert_rule_id` (+ `fingerprint`), then `get-investigation` |
+| "create an alert when…" (one rule, agent applies it) | `validate-alert-json`, then `create-alert` |
+| "change / rename / mute / re-enable this rule", "raise the threshold" | `get-alert-details`, `validate-alert-json`, then `update-alert` — [update-alert](#update-alert) |
 | "fire when A **and** B", "outside a band", "above X or below Y" | [Several Conditions — AND / OR](#several-conditions--and--or) |
 | "warn at X, page at Y" on one query | a second level, not AND/OR — [Choosing the Rule Shape](#choosing-the-rule-shape) |
 | "give me the alert JSON for…" / several rules / migrating | import JSON → [references/import-json.md](./references/import-json.md) |
 | "port these Datadog monitors" | [references/datadog-migration.md](./references/datadog-migration.md) |
 | "why did this fire but page nobody?" | channel cadence first, then whether a **maintenance window** covers it |
 | "put these rules in a list / folder" | UI-only grouping — no MCP surface, say so rather than guessing |
-| you hand-built rule JSON and want it checked | `validate-alert-json` before handing it over |
-| "alert on page load time / frontend errors / crashes" (RUM) | not supported: alert rules cover metrics, logs and traces only. Say so; offer a [dashboard panel](../kubesense-dashboards/SKILL.md#rum-query) over the RUM data instead, and do not approximate with logs |
+| you hand-built rule JSON and want it checked | `validate-alert-json` with `document`, before handing it over |
+| "will this rule work / does the name clash / what would the edit do" | `validate-alert-json` with the write tool's arguments — [Preview a write with `validate-alert-json`](#preview-a-write-with-validate-alert-json) |
+| "alert on page load time / frontend errors / crashes" (RUM) | a RUM rule — `create-alert` with a `rum_*` signal, or import JSON. See [RUM Rules](#rum-rules) |
+| "alert when a synthetic check fails / is slow" | one monitor: its own managed rule already does it. Across monitors, locations or a team: a metrics rule over `kubesense_synthetics_*`. See [Synthetics Rules](#synthetics-rules) |
+| "alert when someone runs too many / too slow / too expensive queries" | a metrics rule over `kubesense_query_*`. See [Query Usage Rules](#query-usage-rules) |
 | "error budget", "burn rate", "are we meeting 99.9%" | [kubesense-slo](../kubesense-slo/SKILL.md) — burn-rate rules are generated from an SLO's `alert_types`, not hand-written |
 
 ## Reading Alerts
 
 | Tool | Scope |
 |---|---|
-| `list-active-alerts` | Currently-firing series from the **native** store, joined with rule metadata. Filters: `from_time`/`to_time`, `fingerprint`, `acknowledged`, `assignee`, `include_resolved`. |
-| `list-alerts` | The **external Alertmanager** — label-only, no rule config. Different source; use `list-active-alerts` unless you specifically want Alertmanager state or silences. |
-| `list-alert-rules` | Rule *definitions*, including disabled and non-firing ones. Newest first. Filters: `enabled`, `state`, `severity`, `query_type`, `search`, `created_by`. |
-| `get-alert-details` | One rule's full config (`query_config`, condition, threshold) **plus** its firing instances. Start here when investigating. |
-| `get-alert-history` | Triggered/resolved transitions, newest first — tells you chronic vs new. |
-| `find-investigation-for-alert` | The most recent *concluded* AI investigation and its root cause. `found=false` is normal, not an error. |
-| `list-notification-channels` | Enabled channels only: `id`, `name`, `type`. |
+| `list-active-alerts` | Currently-firing series from the **native** store, joined with rule metadata. Filters: `from_time`/`to_time`, `fingerprint`, `alert_rule_id` (every series of one rule), `severity`, `acknowledged`, `assignee`, `include_resolved`, or a KQL `query` over `source`, `status` (`Firing`/`Resolved`), `severity`, `ack`, `assignee`, `alert` (rule name), `notification_channel`, `rule_state` (`firing`/`normal`), `rule_status` (`enabled`/`disabled`), `query_type`, `created_by` and labels as `@key` (e.g. `severity:critical ack:Unacknowledged @namespace:prod`). `limit` defaults to 50 (max 1000) with `offset`; `total_count` counts after every filter. Each row has `rule_name` (the raw rule template, so it can still show `{{label}}`) and `summary` (the name rendered for that series): quote `summary` to the user. |
+| `list-alerts` | The **external Alertmanager** — label-only, no rule config. Optional KQL `query` over `alertname`, `severity`, `state`, `namespace` and `fingerprint`. Different source; use `list-active-alerts` unless you specifically want Alertmanager state or silences. Returns **50 rows** by default, silences included: when `truncated=true`, call again with `offset` set to the header's `next_offset`, raise `limit` (max 500) or narrow with `query` / `state`. |
+| `list-alert-rules` | Rule *definitions*, including disabled and non-firing ones. Newest first. Filters: `enabled`, `state`, `severity`, `query_type`, `search`, `created_by`, or a KQL `query` over `name`, `enabled`, `state`, `severity`, `query_type`, `created_by`, `evaluation`, `notification_channel` and rule labels as `@key` (e.g. `severity:critical state:firing -@team:infra`). Each row has `enabled`, the channel names and `evaluation_issue_kind` / `evaluation_issue`: a rule whose kind is `error` has a stale `current_state`, so open it first when an alert "should have fired". |
+| `get-alert-details` | One rule's full config (`query_config`, condition, threshold) **plus** its firing instances. Start here when investigating. Each logs or traces query that filters carries `kql`, its stored filter written as KQL: paste it into the `query` argument of `search-logs` / `analyze-logs` to look at the same rows, and never translate the stored tree by hand. A query with `legacy` {reason, detail} has no faithful KQL form; read its `unified_filter`. It also returns the rule's `updated_at` (the version token `update-alert` needs), the latest evaluation's outcome, and at most **50** firing series (`active_total` is how many fire; page the rest with `list-active-alerts` and `alert_rule_id`). |
+| `get-alert-history` | Triggered/resolved transitions, newest first — tells you chronic vs new. `from_time`/`to_time` bound it; `limit` (default 20, max 200) and `offset` page it. |
+| `find-investigation-for-alert` | The most recent *concluded* AI investigation and its root cause. `found=false` is normal, not an error. A run still going is reported as `running_investigation_id`: read it with `get-investigation`. A rule that does not exist is an error. |
+| `start-investigation` | Starts a background AI root-cause run (needs approval; several minutes). Pass `title`, `summary`, `scope` (one entry per service, with `cluster`) and, for an alert, `alert_rule_id` and optionally `fingerprint` (one firing series): that links the run to the alert and defaults the window to its firing window. A run already going for the same alert series or services comes back with `already_running=true` instead of a second one. Read it with `get-investigation` after a few minutes: a concluded one has `root_cause`, `confidence`, a `## hypotheses` table with evidence, and `resolution`. |
+| `list-notification-channels` | Enabled channels: `id`, `name`, `type`, `destination` (a redacted hint of where it delivers). `disabled_count` in the header counts the rest; `include_disabled` lists them, to explain why an alert never arrived. |
+
+`list-active-alerts`, `list-alert-rules` and `get-alert-details` return a `ui_url` for each alert
+or rule. Give it to the user verbatim, never build one. See [Linking to the UI](../kubesense-mcp/SKILL.md#linking-to-the-ui).
 
 ## Checking Hand-Built Rule JSON
 
 Whenever you assemble a rule document yourself — import JSON, a ported Datadog monitor, an
-edited export — run it through **`validate-alert-json`** before handing it to the user. It
-stores nothing and reports every problem at once:
+edited export — run it through **`validate-alert-json`** with `document` before handing it to
+the user. It stores nothing and reports every problem at once:
 
 ```
 # valid=false findings=2
@@ -70,9 +83,15 @@ and `new_value` rules, and `type: "float"` on the operand of a numeric `value_op
 `severity` and `unit` are deliberately left open by the contract, so a bad value there still
 passes — use `critical`/`error`/`warning`/`info` and a real formatter unit.
 
-It validates the **wire document** — the export/import shape with `query_config`,
-`threshold_operator` and `frequency_type`. It is *not* for `create-alert`'s arguments;
-that tool validates its own input and rejects with the same findings.
+A `query_config` entry may carry its filter as `kql`; a legacy filter
+(`raw_filters`, `unified_filter`) still validates but with a `legacy_filter` warning.
+A RUM query is the exception: it carries no `kql` (the engine refuses one), and its
+`unified_filter` is the correct form.
+
+`document` mode validates the **wire document** — the export/import shape with
+`query_config`, `threshold_operator` and `frequency_type`. `valid=true` says it is well
+formed, not that its name is free or that its query returns data. For `create-alert`'s
+arguments use the previews below.
 
 For a **composite** rule it checks only the shape of `conditions` and
 `condition_expression` — none of the cross-field rules (`join_by` present across queries,
@@ -90,13 +109,11 @@ Pass it to narrow `get-alert-details` / `get-alert-history` to that instance; om
 the whole rule.
 
 > [!WARNING]
-> **A composite rule reads as its first condition.** `get-alert-details` returns
-> `threshold_operator`/`threshold_value` but not `conditions`, `condition_expression` or
-> `join_by`, and for an AND/OR rule that pair is **condition 1 alone**. Never report
-> "fires above 500ms" for a rule that says "above 500ms AND above 10 req/s". The firing
-> rows' `condition` column carries the whole expression with each condition's reading —
-> read that, or ask for the rule's Export. Evaluation warnings (series left out of a
-> join) appear only on the rule's page.
+> **A composite rule reads as its first condition.** For an AND/OR rule,
+> `threshold_operator`/`threshold_value` in `get-alert-details` are **condition 1 alone**; the
+> whole rule is in `conditions`, `condition_expression` and `join_by`. Never report
+> "fires above 500ms" for a rule that says "above 500ms AND above 10 req/s". Series left out
+> of a join show as `evaluation_issue_kind: warning` with the engine's `evaluation_issue`.
 
 ### An alert can leave Firing Now without recovering
 
@@ -128,8 +145,8 @@ someone unacknowledges.
 | | `create-alert` MCP tool | Import JSON |
 |---|---|---|
 | Rules per call | one | one or many (bulk) |
-| Field names | `fields`/`group_by_fields` **auto-bridge** — catalog label first, then the storage name. `where` is strict: catalog labels only | you must get them exactly right, in the engine's own vocabulary |
-| Validation | up-front, with a precise error to retry against | server-side at import |
+| Field names | `fields`/`group_by_fields` **auto-bridge** — catalog label first, then the storage name. `query` is strict: catalog labels only | you must get them exactly right, in the engine's own vocabulary |
+| Validation | up-front, with a precise error to retry against; preview it first with `validate-alert-json` | server-side at import |
 | Applied by | the agent (write tool, needs approval) | the user, in the UI |
 | Best for | a single rule the user wants created now | reviewable output, several rules, migrations |
 
@@ -145,7 +162,7 @@ monitors.
   "signal": "traces",
   "name": "Checkout average latency high",
   "description": "average server latency above 500ms for 5 minutes",
-  "where": "service = checkout AND role = server",
+  "query": "service:checkout role:server",
   "value_operation": "avg",
   "fields": [ { "field": "duration" } ],
   "group_by_fields": [ { "field": "workload" } ],
@@ -158,23 +175,33 @@ monitors.
 }
 ```
 
-- `signal`: `metrics` | `logs` | `traces`.
-- **metrics** → supply `promql`. **logs/traces** → `where` (search-logs syntax) +
+- `signal`: `metrics` | `logs` | `traces`, or a RUM event type: `rum_session` | `rum_view` |
+  `rum_action` | `rum_error` | `rum_resource` | `rum_long_task` — see
+  [RUM Rules](#rum-rules).
+- `application_type`: `browser` | `mobile`, **required for `rum_*` signals** and refused if
+  missing (see [kubesense-rum](../kubesense-rum/SKILL.md)).
+- **metrics** → supply `promql`. **logs/traces/RUM** → `query` (KQL, as in search-logs, or search-rum for RUM) +
   `value_operation`, plus `fields` for anything other than `row_count`.
 - `value_operation` here is narrower than the query tools: `row_count`, `unique_count`,
-  `avg`, `sum`, `min`, `max` — **no percentiles**. For a p95 latency rule use import JSON.
-- `where`, `group_by_fields` and `fields` take the **query tools' catalog labels** (`service`,
+  `avg`, `sum`, `min`, `max` — **no percentiles for logs or traces**. For a p95 latency rule
+  use import JSON. RUM signals also take `p50`, `p75`, `p90`, `p95`, `p99`.
+- `query`, `group_by_fields` and `fields` take the **query tools' catalog labels** (`service`,
   `type`, `status_code`). Storage names such as `return_code` or `level` are refused with a
-  "use the catalog label" message — the opposite of import JSON, where `advanced_query`
-  strings and `raw_filters` use storage names. The tool maps labels to the engine's names
-  for you (`service` → `app_service` on traces, `type` → `level` on logs).
+  "use the catalog label" message. The tool maps labels to the engine's names for you (`service` → `app_service` on traces, `type` → `level` on logs).
 - Required: `name`, `threshold_operator`, `threshold_value`, `notification_channels`.
 - Defaults: `severity=warning`, `threshold_frequency=at_least_once`,
   `evaluation_interval=1m`, `time_window=5m`.
+- The rule is saved in KQL mode: `kql` beside the tree the engine
+  runs, no Advanced text. `field:*` means "has a value", `-field:*` "has no value". A legacy
+  filter argument (`where`, `raw_filters`, ...) is refused.
 - `threshold_operator` also accepts `above`/`below` here (it does **not** in import
   JSON). They are **normalised** before the rule is built — `above` is stored as
   `greater_than`, `below` as `less_than` — so the rule reads back with the canonical
   value, not the one you sent. Prefer the canonical names when you know them.
+- A name that another **enabled** rule already has is refused, with that rule's
+  `alert_rule_id` when you can read it: use `update-alert` to change that rule instead. A
+  disabled rule's name can be reused.
+- It returns the rule's id, the stored operator and threshold, and a `ui_url`.
 
 ### Several Queries and a Formula
 
@@ -187,9 +214,9 @@ an `expression`:
   "signal": "traces",
   "name": "Checkout 5xx rate above 5%",
   "queries": [
-    {"label": "A", "where": "status_code LIKE \"5__\"", "value_operation": "row_count",
+    {"label": "A", "query": "status_code:5??", "value_operation": "row_count",
      "group_by_fields": [{"field": "workload"}]},
-    {"label": "B", "where": "", "value_operation": "row_count",
+    {"label": "B", "query": "", "value_operation": "row_count",
      "group_by_fields": [{"field": "workload"}]},
     {"label": "C", "expression": "A / B * 100"}
   ],
@@ -199,11 +226,16 @@ an `expression`:
 }
 ```
 
-- `queries` and the flat fields (`promql`, `where`, `value_operation`, `fields`,
+- `queries` and the flat fields (`promql`, `query`, `value_operation`, `fields`,
   `group_by_fields`) are **mutually exclusive** — pass `queries` and everything goes in it.
 - `label` defaults to `A`, `B`, `C` **by position**, letters only; 26 queries maximum.
 - A formula entry carries `expression` and nothing else, and may reference only queries
   listed **before** it.
+- **No time variables.** `$__bucketDuration` and `$__timeFrame` work in dashboard and
+  `analyze-telemetry` formulas, but the alert engine does not evaluate them: `create-alert`,
+  import and `validate-alert-json` refuse them with "$__bucketDuration and $__timeFrame are
+  not supported in alert formulas". Any other `$` name is refused too. Threshold the count
+  per evaluation window instead, scaling the threshold, not the query.
 - Every non-formula query runs against the rule's one `signal` — a rule cannot mix logs
   with metrics.
 - **Grouped inputs must group by the same fields.** The engine matches their series by
@@ -218,31 +250,76 @@ an `expression`:
   quiet. That is the argument for building multi-query rules through `create-alert`.
 - The threshold applies to the formula. With several queries and **no** formula, name the
   one to threshold in `threshold_query`.
-- `"where": ""` is accepted inside `queries` — a denominator of "everything" is the point —
+- `"query": ""` is accepted inside `queries` — a denominator of "everything" is the point —
   where an unfiltered single-query rule is refused.
 
 > [!IMPORTANT]
-> **`where` takes catalog labels, and only catalog labels.** `status_code`, not
+> **`query` takes catalog labels, and only catalog labels.** `status_code`, not
 > `return_code`; `instance`, not `pod_name`. A storage column is rejected by name:
 >
 > ```
-> field "return_code" is a storage column; use the catalog label "status_code" instead
+> query: <code>: return_code is the storage name; write status_code (at 0-15)
 > ```
 >
 > This is the opposite of the vocabulary further down, which governs **stored and imported**
 > rules — there `return_code` is right and `service` is not. Same rule, two vocabularies,
 > decided by how it reaches the engine. `fields` and `group_by_fields` are the forgiving
 > ones: `create-alert` tries the catalog label and then the storage name, so either works
-> there. `where` does not bridge.
->
-> The example in the tool's own description has this bug — it writes `return_code` in a
-> `where` and is rejected by the validator behind the same tool. Do not copy it.
+> there. `query` does not bridge.
 
 Percentiles are still out of reach here: `value_operation` has no `p95`, so a p95 latency
 rule remains an import-JSON job.
 
 `labels` attaches extra labels to the rule and to every alert it fires. They route, and
 they resolve in `{{placeholders}}` — see below.
+
+### Preview a write with `validate-alert-json`
+
+`validate-alert-json` is the preview for both write tools: read-only, no approval prompt,
+nothing stored. Send the write tool's own arguments instead of `document`:
+
+| To preview | Send | It checks and returns |
+|---|---|---|
+| `create-alert` | `create-alert`'s arguments | every check `create-alert` runs, the duplicate name, the normalised rule (`above` shows as `greater_than`) and a `preview` of the query over a recent window: series returned and how many breach now |
+| `update-alert` | `alert_rule_id` + `update-alert`'s arguments, optionally `expected_updated_at` | the stored rule with the edit applied, the `changed` fields and the same `preview`; with `expected_updated_at` it also refuses a stale version |
+
+The query preview reads through the explorer path, not the alert engine's evaluator, so
+treat "N breaching" as a guide. A refusal comes back as a tool error naming the problems.
+Fix them and re-run until it passes, then call the write tool once with the same arguments.
+Do that for any rule the user has not seen.
+
+### update-alert
+
+Edits one stored rule. It is **partial**: every argument you leave out keeps its stored
+value, and it takes `create-alert`'s argument names and checks.
+
+```json
+{ "alert_rule_id": "<uuid>", "expected_updated_at": "<updated_at from get-alert-details>",
+  "threshold_value": 750000000, "severity": "critical" }
+```
+
+- `alert_rule_id` (from `list-alert-rules`) and **`expected_updated_at`** are required.
+  `expected_updated_at` is the `updated_at` that `get-alert-details` returned. If the rule
+  changed since, the edit is refused (`expected_updated_at is stale`): call
+  `get-alert-details` again, check the change is compatible, and repeat with the new token.
+  A success returns the next `updated_at`.
+- Editable: `name`, `description` (an empty string clears it), `severity`, `enabled`,
+  `threshold_operator`/`threshold_value`, `threshold_frequency` (with `breaches_count` and
+  `breach_counting_window` for `more_than_once`), `time_window`, `evaluation_interval`,
+  `labels` (replaces them), `notification_channels` (exactly one id; replaces the channel)
+  and `conditions` / `conditions_combine` / `join_by`.
+- **A query edit replaces the whole query definition.** Send the complete `promql`, or
+  `query` + `value_operation` + `fields` + `group_by_fields`, or `queries`, not only the part
+  that changes. `signal` and a RUM rule's `application_type` default to the rule's own.
+  `threshold_query` alone re-points the threshold at another existing query label.
+- A single `threshold_operator`/`threshold_value` is refused on a rule with several
+  conditions: change `conditions` instead.
+- Renaming onto a name another rule holds is refused, as in `create-alert`. A rule managed by
+  another module (Synthetics) cannot be edited, and it needs edit access to the rule.
+- `"enabled": false` switches a rule off and closes its open alerts; `true` switches it on.
+  There is no delete tool: switching off covers "stop it", deletion is done in the UI.
+
+It is a **write tool**. Say exactly what will change before calling it.
 
 ### Choosing the Rule Shape
 
@@ -389,7 +466,7 @@ predates that fix — group by `workload` instead.
 **Logs filter keys** = the 19 above **plus** `env`, `node_name`, and **`body`**.
 
 > [!NOTE]
-> **`body` is a filter key, not a dimension.** `raw_filters: {"body": ["timeout"]}` is
+> **`body` is a filter key, not a dimension.** a `query` of `body:timeout` is
 > accepted; `body` as a **group-by or value field is still rejected**, deliberately —
 > grouping by the message text yields one series per distinct line, and there is nothing to
 > aggregate. `body_length` is the numeric field, and a different one.
@@ -402,8 +479,8 @@ predates that fix — group by `workload` instead.
 > `hasAnyTokens` "false positives" are inherent to the index, not a defect — expect them,
 > and do not report them as alerting bugs.
 >
-> `pattern_id` is **not** accepted: it exists only on the rollups, so a rule using it would
-> freeze the moment the query fell back to the raw table.
+> The query tools' `pattern` group-by is not on these lists either. A rule cannot group by
+> message pattern, and `pattern` is rejected in a rule's `query` too. Filter on `body`.
 
 ### Traces — group-by and value fields (40, exact)
 
@@ -444,7 +521,7 @@ as a group-by (`status_code` and `return_code`, `resource` and `clustered_resour
 > filter-only — as a dimension the column is called `host`.
 
 Fields marked `is_attribute: true` skip validation entirely, as do filter keys that are
-empty, `advanced_query`, or `@`-prefixed.
+empty, `advanced_query` (legacy import format), or `@`-prefixed.
 
 ### What happens on a bad field name
 
@@ -475,9 +552,9 @@ verify on the condition chart.
 | `unit: "ns"` / `"percent"` / `"short"` | Not valid values — silently becomes `auto`. Use `nanoseconds`, `percentage`, `number` |
 | `frequency_type: "always"` alone | Silently downgrades to `at_least_once` — you must also send `threshold_frequency: "always"` |
 | `notification_channel_ids: []` on a single-rule import | The editor requires ≥ 1 channel; the user **cannot click Create** |
-| A hand-written `unified_filter` block | **Never read on import** — silently discarded |
-| `advanced_query` alongside other `raw_filters` keys | `advanced_query` is **exclusive**; every other filter key is dropped |
-| A `label` key on a `query_config` entry | Ignored — labels bind **positionally** (index 0 → `A`, 1 → `B`) |
+| A hand-written `unified_filter` block on a logs/traces query (legacy import format) | **Never read on import** — silently discarded. Filter with `kql`. RUM queries are the opposite: `unified_filter` is the only filter they read |
+| `advanced_query` alongside other `raw_filters` keys (legacy import format) | `advanced_query` is **exclusive**; every other filter key is dropped. Filter with `kql` |
+| A `label` key on a `query_config` entry | Ignored — labels bind **positionally** (index 0 → `A`, 1 → `B`). The one use of `label` is a RUM query, where import matches its `unified_filter` by it |
 | `send_resolved: false` on a rule routed to `pagerduty` / `jsm` / `datadog_oncall` | **Refused with a warning.** The resolved payload is what CLOSES the incident there, so suppressing it would leave it open forever |
 | Re-creating a deleted rule with the same name to "restore" it | Deletes are soft — the old rule keeps its history and stays deleted. You get a **new** rule with no past events |
 | Cross-query composite with `join_by` missing or `null` in import JSON | Refused by a bulk import's dry-run; the editor will not save it. Webapps before #2530 turn it into `[]` ("every query ungrouped") without refusing it, and grouped queries are then all left out, so the rule never fires. Always write it |
@@ -557,45 +634,189 @@ condition's own `unit` (`"ms"`) only changes how the editor *displays* the store
 nanoseconds — it never converts.
 
 > [!NOTE]
-> This differs from the **query** tools, where a `duration` WHERE filter is expressed in
-> **milliseconds**. Alerts: nanoseconds. Queries: milliseconds. See
+> This differs from the **query** tools, where trace latency is `duration_ms`, in
+> **milliseconds**. Alert and import JSON still name the stored field `duration`, in
+> nanoseconds. Alerts: nanoseconds. Queries: milliseconds. See
 > [kubesense-traces](../kubesense-traces/SKILL.md).
+>
+> **`create-alert` rejects `duration_ms` as an operand or a group-by field.** Use `duration`
+> there, with `threshold_value` in nanoseconds (500 ms = `500000000`). `duration_ms` is fine
+> inside an alert's `query`, where it is read in milliseconds (`duration_ms>500`).
 >
 > The product's own `type-tracing` starter template uses `threshold: 500` with a description
 > saying "ms" — that is 500 *nanoseconds*. Don't copy it.
 
-## Text and Pattern Filters
+## RUM Rules
 
-For a single body match, filter on **`body` directly** — `raw_filters: {"body": ["timeout"]}`
-— and read the note under the logs field list for what that costs and how it matches.
+A rule can count or measure one RUM event type: `selectedMode: "rum"` plus `rumEventType`
+(`session`, `view`, `action`, `error`, `resource` or `long_task`) and an application type
+(`browser` or `mobile`). `create-alert` takes the wire name `application_type`; stored and
+import JSON uses `rumApplicationType`. The rules for it are in
+[kubesense-rum](../kubesense-rum/SKILL.md). The engine evaluates it
+with the RUM explorer's own field and filter code, so a rule reads exactly what a RUM chart
+with the same query shows.
 
-For anything the simple prefix operators cannot express — an OR across two phrases, a mix
-of body text and another field, a status-code class — `unified_filter` does not work
-through import, and the only working route is the reserved `advanced_query` key holding a
-WHERE string:
+**Create one rule with `create-alert`**, passing the event type as the signal — the same
+`rum_*` names `get-fields`, `analyze-telemetry` and `search-rum` take. Call `get-fields` with
+that signal first: each event type has its own fields.
 
 ```json
-"raw_filters": {
-  "advanced_query": ["body SUBSTR_ILIKE \"timeout\" OR body SUBSTR_ILIKE \"connection refused\""]
+{
+  "signal": "rum_view",
+  "application_type": "browser",
+  "name": "Checkout LCP p75 high",
+  "query": "app_name:shop view_name:\"/checkout\"",
+  "value_operation": "p75",
+  "fields": [ { "field": "lcp" } ],
+  "group_by_fields": [ { "field": "app_name" } ],
+  "threshold_operator": "greater_than",
+  "threshold_value": 2500000000,
+  "notification_channels": [1]
 }
 ```
 
-Same for a status-code class — `return_code LIKE "5__"` (`_` = one character: `4__` = 4xx,
-`40_` = 40x). Remember `advanced_query` **replaces** all other filter keys, so fold every
-condition into the one string.
+- **One field per aggregation.** Every `value_operation` except `row_count` takes exactly
+  one field; `p75` over `lcp` and `fcp` is refused.
+- **One event type per rule.** Every query of the rule — formulas included — reads the
+  event type its signal names, so errors ÷ views is not one rule.
+- **Refusals are the save's own.** The tool builds the query; which fields the event type
+  can measure, group or filter on is decided by the same check the API runs before it
+  stores the rule, and its message comes back verbatim (`LIKE is not supported on view_id;
+  use = or IN`, `lcp is not a field of error`, `cannot group by session_id`). Fix what it
+  names rather than retrying.
+- **`query` is KQL, the same text `search-rum` takes**, with one limit: an attribute takes exact
+  values only (`@plan:pro`, `@plan:(pro OR team)`, `@plan:*`). Patterns, `~` and comparisons on
+  an attribute are refused.
+- The rule is stored with the compiled filter and no `raw_filters`; the editor shows that
+  filter as text and keeps it as stored when the rule is opened and saved.
 
-`raw_filters` values also support prefix operators for simple cases:
+**Or build it as import JSON** ([references/import-json.md](./references/import-json.md#rum-query))
+or over the REST API — for several rules, a migration, or JSON the user wants to review.
+Run `validate-alert-json` on it: it checks the event type, measure, group-by and filter
+exactly as the import will.
 
-| Prefix | Operation | Example |
-|---|---|---|
-| none | IN | `{"level": ["ERROR"]}` |
-| `-` | NOT IN | `{"return_code": ["-200"]}` |
-| `>` `<` `>=` `<=` | comparison | `{"duration": [">500000000"]}` |
+What differs from logs and traces:
 
-Because these filter shapes are fiddly and a filter that fails to bind is **silent** (the
-rule then matches *everything*, not nothing), the reliable path is: build the condition in
-the Explorer's advanced-query editor, attach it in the alert editor, verify on the condition
-chart, then Export.
+- **Field names are the RUM catalog's** — the names `search-rum` and `analyze-telemetry` take
+  (see [kubesense-rum](../kubesense-rum/SKILL.md)), not the alert engine's log/trace lists.
+  A field must exist on the rule's event type: `lcp` on an `error` rule is refused at save.
+- **The filter is `unified_filter`, not `raw_filters` and not `kql`.** A RUM query that
+  carries `kql` is refused: alert KQL is for logs and traces only. The engine reads only the compiled
+  filter for RUM; `raw_filters` is just what the editor shows. Give each query its `label`
+  (`"A"`), which import uses to attach the filter.
+- **Every filter must apply.** A condition with no operator, a value-taking operator with no
+  value, `STARTS_WITH`, or a field the event type lacks is refused at save rather than
+  silently dropped.
+- **Durations are nanoseconds.** Measure the base field (`p75` of `lcp`), and write the
+  threshold in nanoseconds: 2.5 s = `2500000000`, `"unit": "nanoseconds"`. The `_ms` / `_s`
+  twins (`lcp_ms`, `duration_s`) are filter-only — they can't be measured or grouped.
+- **Lists are filter-only.** A session's `service` (and other list columns) can be filtered,
+  never grouped or measured.
+- **`min` / `max` over an empty window are no data**, not 0.
+
+Not available on RUM rules yet: log samples / `include_samples`, a RUM data link
+placeholder, and an evaluation delay for late-arriving browser batches — prefer windows of
+5 minutes or more.
+
+> [!NOTE]
+> RUM data is sparse for a small app or a quiet hour. For a `less_than` rule (e.g. "fewer
+> than 10 sessions", "min CLS below…") set `no_data_state: "previous"`, so an empty window
+> holds the current state instead of being judged against the threshold. For a "too many
+> errors" rule keep `normal`.
+
+## Synthetics Rules
+
+Every synthetics monitor already owns a managed rule, **[Synthetics] &lt;monitor&gt;**, that
+fires while it is down or has no data (plus SSL-expiry rules for SSL monitors). Those are
+changed through the monitor, never the alert editor — don't write a duplicate.
+
+For anything **across** monitors — failures per location, p95 run time per service, more than
+N monitors of a team down — write an ordinary **metrics** rule over the series synthetics
+exports. Labels on all of them: `monitor_id`, `monitor_name`, `check_type`, `location`, and
+the monitor tags copied as `label_service`, `label_env`, `label_team`.
+
+| Series | What it is |
+|---|---|
+| `kubesense_synthetics_monitor_status` | gauge: 0 up, 1 degraded, 2 down, 3 no data |
+| `kubesense_synthetics_runs_total` | counter of runs, labels `status` (`success`/`failure`) and `failure_code` |
+| `kubesense_synthetics_run_duration_seconds` | histogram of run time (`_bucket`, `_sum`, `_count`) |
+| `kubesense_synthetics_phase_duration_seconds` | `_sum`/`_count` per `phase` (`dns`, `connect`, `tls`, `ttfb`) |
+| `kubesense_synthetics_step_duration_seconds` | `_sum`/`_count` per `step` of a browser or multistep check |
+| `kubesense_synthetics_ssl_cert_expiry_days` | days until the certificate expires |
+
+```promql
+# Failed runs per location for the checkout service's monitors (threshold: > 3)
+sum by (location) (increase(kubesense_synthetics_runs_total{status="failure", label_service="checkout"}[5m]))
+
+# p95 run time per monitor, in seconds (threshold: > 2)
+histogram_quantile(0.95, sum by (monitor_name, le) (rate(kubesense_synthetics_run_duration_seconds_bucket[10m])))
+
+# Monitors of the payments team that are down (threshold: >= 2)
+count(max by (monitor_id) (kubesense_synthetics_monitor_status{label_team="payments"}) >= 2)
+```
+
+Use `no_data_state: "normal"` on the counter rules — a window with no failures has no
+`status="failure"` series at all. Per-run detail (HTTP status code, run attributes, error
+text, other monitor labels) is not in these series and cannot be alerted on.
+
+## Query Usage Rules
+
+The queries KubeSense itself runs against ClickHouse — the numbers on the TCO pages — are
+published to the metrics store as per-minute series, so an ordinary **metrics** rule can
+watch who queries how much, how slowly, and how much data they read.
+
+| Series | What it is |
+|---|---|
+| `kubesense_query_count` | queries in the minute |
+| `kubesense_query_failed_count` | of those, the ones that failed |
+| `kubesense_query_duration_ms_sum` / `_max` | total and longest query time in the minute, ms |
+| `kubesense_query_duration_ms_bucket` | histogram of query time, `le` in ms (100 … 60000, `+Inf` = the count) |
+| `kubesense_query_read_bytes` / `_read_rows` | data the minute's queries read |
+
+Labels: `email`, `role`, `module` (`logs`, `traces`, `alerts`, …), `origin` (`ui`, `api`,
+`mcp`, or the rule-engine's `alert` / `slo` / `workflow`) and `feature` (the page or MCP tool;
+the rule name for an alert's queries). A label with no value is left out — the rule-engine's
+own queries carry no `email`.
+
+**Each sample is that minute's total, not a counter.** Sum windows with `sum_over_time`;
+never `rate()` or `increase()` them.
+
+```promql
+# More than 500 queries in an hour by one user (threshold: > 500)
+sum by (email) (sum_over_time(kubesense_query_count[1h]))
+
+# p95 query time per user over 15 minutes, in ms (threshold: > 5000)
+histogram_quantile(0.95, sum by (le, email) (sum_over_time(kubesense_query_duration_ms_bucket[15m])))
+
+# GB read through the API or MCP in an hour (threshold: > 500)
+sum by (email) (sum_over_time(kubesense_query_read_bytes{origin=~"api|mcp"}[1h])) / 1e9
+
+# Failed queries per module (threshold: > 20)
+sum by (module) (sum_over_time(kubesense_query_failed_count[15m]))
+```
+
+Samples land a harvest interval (5 minutes by default) plus a minute behind real time, so
+keep windows at 15m or more and the evaluation interval at 5m or more. A minute with no
+queries has no sample — use `no_data_state: "normal"`. The series exist only where TCO
+is enabled with a metrics store (`TCO_PUBLISH_METRICS=false` turns them off), and only from
+the API release that added them; check with `get-available-metrics` (`kubesense_query`).
+`kubesense_tco_publish_cursor` is bookkeeping — never alert on it.
+
+## Text and Pattern Filters
+
+Filter body text in the same `query` as everything else (`kql` in import JSON). One phrase
+is `body:timeout`; an OR across phrases, or body text mixed with another field, is one text:
+
+```
+body:(timeout OR "connection refused") namespace:prod
+```
+
+Read the note under the logs field list for what a `body` filter costs. For a status-code
+class or any other wildcard, use the form that the field's `forms` column from `get-fields`
+lists. A filter that fails to bind is **silent** in the legacy format (the rule matches
+*everything*); a KQL text that does not compile is refused instead, so a saved rule always
+has the filter you sent. Check the rule with `get-alert-details`, whose `kql` shows what was
+stored.
 
 ## Placeholders in a Name or Description
 
@@ -656,6 +877,16 @@ disambiguated carry their suffix into the placeholder too — `{{status:float}}`
   deliberately not `0.00`, which is a legitimate measurement.
 - **A missing time stays literal.** `{{Alert.endsAt}}` on a firing alert renders as itself,
   not `0001-01-01` — same for `evaluatedFrom`/`evaluatedTo` when the window is unknown.
+
+**Placeholders that cannot resolve are caught at authoring time.** `create-alert` refuses a
+name or description with a `{{placeholder}}` the rule does not group by, label or define, and
+`validate-alert-json` warns about it. Rules with a metrics (PromQL) query pass unchecked, as
+their labels are only known at fire time. In `list-alerts`, `list-active-alerts` and `get-alert-history`, a `# note: ...`
+line right after the `# total_count=<N>` header, saying summaries contain unrendered
+`{{...}}`, means the rule referenced a label it does not group by: the text shown is what was
+sent, not a data bug. The note is its own line, not a `note=` token in the header.
+`list-active-alerts` checks the `summary` column only: `rule_name` is the raw template and
+always carries `{{...}}`, so it never triggers the note.
 
 ## Maintenance Windows
 
@@ -732,8 +963,11 @@ cluster-specific. Ask the user, or have them export a reference rule.
    `row_count`.
 7. `unit` must be a real formatter value — `nanoseconds`, `milliseconds`, `percentage`,
    `bytes`, `CPU`, `number`, `raw`.
-8. Text/class filters go in `raw_filters.advanced_query`, never `unified_filter` — and
-   `advanced_query` displaces all other filter keys.
+8. Every logs/traces filter, text and class filters included, is KQL: `query` in
+   `create-alert`, `kql` in import JSON. Never `raw_filters`, `advanced_query` or
+   `unified_filter`. RUM is the
+   exception: it takes no `kql`, and its filter is `unified_filter` only (see
+   [RUM Rules](#rum-rules)).
 9. Query labels are **positional**; `metric_query_label` names the thresholded query
    (single → `A`; formula → the formula's label).
 10. One rule → object; multiple → **one array**. One code block either way.
@@ -747,10 +981,13 @@ cluster-specific. Ask the user, or have them export a reference rule.
     never gets that far: the editor defaults the empty field to **5 minutes**. Send it.
 13. `{{field}}` placeholders in `name` resolve per firing series against a group-by key or
     a rule label, e.g. group by `workload` → `"High latency {{workload}}"`. One that
-    matches nothing stays **literal**, which is how you spot a typo. The alert's own facts
+    matches nothing stays **literal**, so `create-alert` now **rejects** a name or
+    description holding one, and `validate-alert-json` reports it as an
+    `unresolved_placeholder` warning (the rule is still `valid=true`). Fix it, using the
+    "did you mean" spelling when it gives one. The alert's own facts
     need the `Alert.` prefix — `{{Alert.value}}`, not `{{value}}`.
-14. Tell the user to review the condition chart before creating, and never claim a rule was
-    created unless `create-alert` actually returned an id.
+14. Preview with `validate-alert-json`, tell the user to review the condition chart before
+    creating, and never claim a rule was created unless `create-alert` actually returned an id.
 15. AND/OR conditions and warning levels are **off by default** — check the capabilities
     endpoint or expect a refusal naming the switch, and fall back. A cross-query composite
     always states `join_by`, aggregates every query to exactly those labels, and never
