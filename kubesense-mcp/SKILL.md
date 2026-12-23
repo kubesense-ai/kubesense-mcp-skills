@@ -162,6 +162,11 @@ report it. Call it before any cloud metric query: it gives the real `provider`,
 `list-notification-channels` · `find-investigation-for-alert` · `get-investigation` ·
 `start-investigation` (write: a background AI root-cause run; takes `alert_rule_id` and `fingerprint`; returns a run already going with `already_running=true`)
 
+**SLOs** (KQL on only) — see [kubesense-slo](../kubesense-slo/SKILL.md)
+
+`list-slos` · `get-slo-detail` · `validate-slo-json` (read-only) · `create-slo` (write) ·
+`update-slo` (write; partial, optional `expected_version`). There is no delete tool.
+
 **Synthetics** — `synthetics-list-monitors` · `synthetics-get-monitor-status` ·
 `synthetics-list-incidents` · `synthetics-explain-failure` · `synthetics-list-suites` ·
 `synthetics-suite-status` (`suite_id`, plus `batch_id` to read one CI batch) ·
@@ -231,7 +236,8 @@ write tool can delete a pipeline or a rule.
 
 **Validation and previews — read-only, no approval, stores nothing**
 
-`validate-alert-json` · `validate-dashboard-json`
+`validate-alert-json` · `validate-dashboard-json` · `validate-slo-json` (takes `definition`; see
+[kubesense-slo](../kubesense-slo/SKILL.md#mcp-tools-first))
 
 With a `document` (a JSON object, or a string containing one) each reports every schema
 problem at once as `path` / `rule` / `message`, where `path` is a JSON Pointer to the value to
@@ -242,7 +248,8 @@ no approval, the write call needs one. What to send for each write tool is in
 
 **Write — mutates state**
 
-`create-alert` · `update-alert` · `create-dashboard` · `update-dashboard` · `create-log-pipeline` · `update-log-pipeline`
+`create-alert` · `update-alert` · `create-dashboard` · `update-dashboard` · `create-log-pipeline` · `update-log-pipeline` ·
+`create-slo` · `update-slo`
 
 All are annotated `readOnlyHint: false` and `destructiveHint: true`, so Codex and VS Code
 ask the user before each call, and carry `_meta["anthropic/requiresUserInteraction"]`, so

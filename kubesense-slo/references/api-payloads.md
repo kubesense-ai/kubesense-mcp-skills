@@ -1,7 +1,10 @@
-# KubeSense SLO API — payloads
+# KubeSense SLO — payloads
 
 Every field, every shape, and a working example per SLI type. See
 [SKILL.md](../SKILL.md) for the semantics and the traps.
+
+The bodies here are also the `definition` of `create-slo` / `validate-slo-json`. The HTTP
+calls are the fallback for when those tools are absent, plus delete, preview and time series.
 
 ## Auth
 
@@ -36,7 +39,7 @@ goes in the body as `id`, and every column is written from what you send.
 | `threshold_value` | integer | `time_slice` only — the value `operation` compares against. `0` otherwise. |
 | `evaluation_window_days` | integer | Rolling compliance window. 7 / 30 / 90 … |
 | `evaluation_time_interval_seconds` | integer | Bucket size; **must be > 0**. Slice size for `time_slice` (use 60 or 300). |
-| `evaluate_from` | RFC3339 | Where evaluation starts. Backfilled from here — do not set it months back casually. Defaults to now rounded down to the interval. |
+| `evaluate_from` | RFC3339 | Where evaluation starts. Backfilled from here — do not set it months back casually. Defaults to 00:00 UTC, one window before today. |
 | `evaluation_start_time` | RFC3339 | Clamped forward to `evaluate_from` if earlier. Send the same value. |
 | `status` | string | `active` — anything else is never evaluated. |
 | `good_events_filter` | QueryConfig | Numerator. `by_count` only (send an empty metrics config for the other types). |

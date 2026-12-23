@@ -193,7 +193,7 @@ handles.
 ## Grouping note
 
 Datadog groups an SLO by a tag. KubeSense groups by a query field, and the group cap
-is **100** — past it the evaluator skips every bucket and the SLO goes silent. Datadog
+is **1000** — past it the evaluator stops scoring the SLO (`evaluation_error`). Datadog
 itself caps at 20. If the Datadog SLO is grouped by something unbounded (`pod`,
 `container_id`), do not port the grouping; say why.
 
@@ -219,7 +219,7 @@ Datadog:
 }
 ```
 
-KubeSense — preview it, then create it:
+KubeSense — `validate-slo-json`, then `create-slo` (REST: preview, then `POST /api/slo`):
 
 ```json
 {
@@ -270,6 +270,6 @@ client spans of everything calling checkout are counted too. Add it, and say you
   next SLO update.
 - That SLO **corrections** (excluded maintenance windows) do not port.
 - Any grouping you dropped for cardinality, and why.
-- The preview numbers — run `POST /api/slo/preview` on every converted SLO and show
-  the compliance it returns. A converted SLO that previews `no_data` is a wrong field
-  name, not a healthy service.
+- The check results — `validate-slo-json` on every converted SLO, and the data each
+  filter matches in `analyze-*`. Over REST, run `POST /api/slo/preview` and show the
+  compliance. A filter that matches nothing is a wrong field name, not a healthy service.

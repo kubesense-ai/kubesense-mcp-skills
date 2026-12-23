@@ -99,8 +99,8 @@ a specific agent.
 
 Every skill except `kubesense-dashboards`, `kubesense-alerts` and `kubesense-slo` needs
 the KubeSense MCP server — those three work offline for generating JSON, but need it to
-validate, create, or discover real field names. `kubesense-slo` has no MCP tools of its
-own and drives the REST API directly. It is served by kubeapi at **`/mcp`** over Streamable HTTP, outside the `/api`
+validate, create, or discover real field names. `kubesense-slo` uses the SLO tools, which
+exist only when KQL is on, and falls back to the REST API. The server is served by kubeapi at **`/mcp`** over Streamable HTTP, outside the `/api`
 group, and authenticates with the same credentials as the REST API.
 
 **API key** (recommended for agents — does not expire):
