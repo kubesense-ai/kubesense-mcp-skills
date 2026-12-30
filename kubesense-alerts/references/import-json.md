@@ -70,7 +70,7 @@ is written until the user confirms.
 | `notification_channel_ids` | Array of **integer** channel ids from `list-notification-channels`. **`[]` blocks a single-rule import.** |
 | `route_by_labels` | `false` → route to the listed channels. `true` → route via each channel's own label matchers, and `notification_channel_ids` is **discarded**. |
 | `no_data_state` | `normal` (default) \| `firing` \| `previous` |
-| `include_samples` / `sample_limit` | **Logs only** — attach matching rows to notifications. `sample_limit` 1–100. |
+| `include_samples` / `sample_limit` | **Logs only** — attach matching rows to notifications. `sample_limit` 1–100. Not available on RUM rules. |
 | `unit` | Display only. Must be a real formatter value — see below. |
 | `conditions` / `condition_expression` / `join_by` | Several thresholds combined with AND / OR. Absent on an ordinary rule. See [Composite Conditions](#composite-conditions-and--or). |
 | `warning_threshold_value` | A second, lower level on a single threshold. See [Two Levels on One Threshold](#two-levels-on-one-threshold). |
@@ -145,7 +145,8 @@ is conventional but is rewritten to `{"type": "auto"}` on save, so position is t
 durable identity.
 
 Shared keys: `variables` (`[]`), `visible` (bool), `filters` (`{}`), `raw_filters` (`{}`),
-`selectedMeasurement`, `selectedMode`, `labelOptions`.
+`selectedMeasurement`, `selectedMode`, `labelOptions`. A logs or traces query filters with
+`kql` (see below); `filters` and `raw_filters` stay `{}` there.
 
 `selectedMeasurement` is `count` | `sum` | `avg` | `min` | `max` — a legacy field; set
 `count` for logs/traces/formula and `avg` for metrics.
@@ -154,11 +155,31 @@ Shared keys: `variables` (`[]`), `visible` (bool), `filters` (`{}`), `raw_filter
 formula helpers so the chart shows the evaluated line alone — the engine ignores it for
 evaluation.
 
-### `filters` vs `raw_filters`
+### Filtering a logs or traces query: `kql`
 
-Only **`raw_filters`** is read for logs/traces. For metrics it is `raw_filters ?? filters`.
-The product's own templates set both, which is harmless — do the same for safety, but know
-that `raw_filters` is the load-bearing one.
+A logs or traces query carries its filter as `kql`, the KQL text of `search-logs`'
+`query`. This is the KQL mode `create-alert` saves. An import document may also carry an
+optional integer `kql_version` beside `kql`: a missing one means the latest grammar (version 1
+today), so leave it out unless you are pinning an older reading. The MCP tools that take KQL
+(`create-alert`, `search-*`, `analyze-*`) have no `kql_version` argument: they always read the
+latest grammar, and a stored rule reads back with the version it was saved at. `validate-alert-json` fills in the tree the engine runs
+from the text and refuses a text that does not compile, or that sits beside a different
+tree. `field:*` means "has a value" and `-field:*` "has no value". An empty `kql` matches
+everything.
+
+> [!NOTE]
+> **Legacy import format.** Exports made before KQL carry `raw_filters` (and `filters`,
+> `unified_filter`, `advanced_query`) instead. The UI's Import JSON still reads them, and
+> `validate-alert-json` still accepts them with a `legacy_filter` warning, but the MCP
+> tools never write them. Do not author new rules in that format: write `kql`. The legacy
+> keys use the alert engine's storage names (`level`, `return_code`, `app_service`);
+> `kql` uses the query tools' catalog labels (`type`, `status_code`, `service`), as
+> `create-alert` does.
+
+For metrics, only `promql` filters; `filters` / `raw_filters` stay `{}`.
+
+For **RUM** the filter is not `kql` — the engine refuses a RUM query that carries it. It reads
+`unified_filter`; see [RUM query](#rum-query).
 
 ### Metrics query
 
@@ -180,9 +201,8 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
 
 ```json
 {
-  "variables": [], "visible": true,
-  "filters": { "level": ["ERROR"] },
-  "raw_filters": { "level": ["ERROR"] },
+  "variables": [], "visible": true, "filters": {}, "raw_filters": {},
+  "kql": "type:ERROR",
   "selectedMeasurement": "count", "selectedMode": "logs",
   "value_operation": "row_count",
   "groupBy": [ { "field": "workload", "type": "string", "is_attribute": false } ],
@@ -203,6 +223,42 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
 }
 ```
 
+### RUM query
+
+```json
+{
+  "label": "A", "variables": [], "visible": true, "filters": {}, "raw_filters": {},
+  "selectedMeasurement": "count", "selectedMode": "rum",
+  "rumEventType": "error",
+  "rumApplicationType": "browser",
+  "value_operation": "row_count", "fields": [],
+  "groupBy": [ { "field": "app_name", "type": "string", "is_attribute": false } ],
+  "unified_filter": {
+    "type": "common",
+    "common_filter": [
+      { "field": "service",   "operation": "IN", "values": ["web-store"],  "type": "string" },
+      { "field": "view_name", "operation": "IN", "values": ["/checkout"], "type": "string" }
+    ]
+  },
+  "labelOptions": { "label": "A" }
+}
+```
+
+- `rumApplicationType` is `browser` | `mobile` and is required (rule in [kubesense-rum](../../kubesense-rum/SKILL.md)); import refuses a rule without it.
+- `rumEventType` is `session` | `view` | `action` | `error` | `resource` | `long_task`; the
+  fields of the measure, `groupBy` and filter must exist on it.
+- **The filter is `unified_filter`**, in RUM catalog names. Set `label` on the query: import
+  matches the filter to its query by it. `raw_filters` only feeds the editor's filter bar —
+  leave it `{}` rather than hand-writing one that disagrees.
+- Operators are the names, not symbols: `IN`, `NIN` (not in), `EQ`, `NEQ`, `GT`, `GTE`, `LT`, `LTE`, `LIKE`…
+  (`">"` is refused). Numeric conditions take numbers:
+  `{ "field": "lcp_ms", "operation": "GT", "values": [2500] }` (the `_ms` / `_s` twins are
+  converted to nanoseconds) is the same filter as `lcp` `GT` `[2500000000]`.
+- `LIKE` works on `view_name` for `view` rules only; `view_name` on other event types
+  takes `=` / `IN`.
+- A measured duration is in **nanoseconds** — `fields: [{ "field": "lcp", "type": "float",
+  "is_attribute": false }]` with `value_operation: "p75"` and a threshold of `2500000000`.
+
 ### Formula query
 
 ```json
@@ -215,7 +271,8 @@ grouping in the PromQL `by (...)`; each series is one firing instance.
 ```
 
 Set `metric_query_label` to the formula's label. The queries it references must share the
-same `groupBy` for the formula engine to match series.
+same `groupBy` for the formula engine to match series. `$__bucketDuration`, `$__timeFrame`
+and any other `$` name are refused in alert formulas, and so is any function call.
 
 ### `value_operation`
 
@@ -661,8 +718,8 @@ The composite and two-level examples live in their own sections above.
   "query_type": "logs",
   "query_config": [
     { "variables": [], "visible": true,
-      "filters": { "level": ["ERROR"] },
-      "raw_filters": { "level": ["ERROR"] },
+      "filters": {}, "raw_filters": {},
+      "kql": "type:ERROR",
       "selectedMeasurement": "count", "selectedMode": "logs",
       "value_operation": "row_count",
       "groupBy": [ { "field": "workload", "type": "string", "is_attribute": false } ],
@@ -688,20 +745,12 @@ The composite and two-level examples live in their own sections above.
 }
 ```
 
-Text-search variant. For **one** body match, filter on `body` directly — it is a valid
-filter key (never a group-by), and a bare `ILIKE` on it is rewritten to token search:
+Text-search variant. `body` is a valid filter field (never a group-by); one `kql` holds a
+single phrase, an OR across phrases, or body text mixed with another field:
 
 ```json
-"filters":     { "body": ["timeout"] },
-"raw_filters": { "body": ["timeout"] }
-```
-
-For an OR across phrases, or body text mixed with another field, `advanced_query` still
-wins — remembering it **replaces** every other filter key:
-
-```json
-"filters":     { "advanced_query": ["body SUBSTR_ILIKE \"timeout\" OR body SUBSTR_ILIKE \"connection refused\""] },
-"raw_filters": { "advanced_query": ["body SUBSTR_ILIKE \"timeout\" OR body SUBSTR_ILIKE \"connection refused\""] }
+"kql": "body:timeout"
+"kql": "body:(timeout OR \"connection refused\") namespace:prod"
 ```
 
 Either way the rule reads the **raw** logs table every evaluation — no rollup carries
@@ -743,6 +792,47 @@ Either way the rule reads the **raw** logs table every evaluation — no rollup 
 }
 ```
 
+### RUM p75 LCP per app (2.5 s)
+
+```json
+{
+  "name": "Slow LCP {{app_name}}",
+  "description": "p75 Largest Contentful Paint above 2.5s over 15m",
+  "enabled": true,
+  "query_type": "rum",
+  "query_config": [
+    { "label": "A", "variables": [], "visible": true, "filters": {}, "raw_filters": {},
+      "selectedMeasurement": "count", "selectedMode": "rum",
+      "rumEventType": "view",
+      "rumApplicationType": "browser",
+      "value_operation": "p75",
+      "fields": [ { "field": "lcp", "type": "float", "is_attribute": false } ],
+      "groupBy": [ { "field": "app_name", "type": "string", "is_attribute": false } ],
+      "unified_filter": { "type": "common", "common_filter": [] },
+      "labelOptions": { "label": "A" } }
+  ],
+  "metric_query_label": "A",
+  "raw_query": "",
+  "threshold_operator": "greater_than",
+  "threshold_value": 2500000000,
+  "condition_type": "threshold",
+  "compared_to": "",
+  "evaluation_interval": "1m",
+  "time_window": "15m",
+  "frequency_type": "at_least_once",
+  "breach_counting_window": "15m",
+  "breach_counting_window_prometheus_format": "15m",
+  "severity": "warning",
+  "labels": {},
+  "notification_channel_ids": [1],
+  "route_by_labels": false,
+  "no_data_state": "normal",
+  "include_samples": false,
+  "sample_limit": 5,
+  "unit": "nanoseconds"
+}
+```
+
 ### Formula error rate (5xx share per workload)
 
 ```json
@@ -753,15 +843,15 @@ Either way the rule reads the **raw** logs table every evaluation — no rollup 
   "query_type": "traces",
   "query_config": [
     { "variables": [], "visible": false,
-      "filters":     { "return_code": ["500","501","502","503","504"], "protocol_type": ["HTTP"] },
-      "raw_filters": { "return_code": ["500","501","502","503","504"], "protocol_type": ["HTTP"] },
+      "filters": {}, "raw_filters": {},
+      "kql": "status_code:(500 OR 501 OR 502 OR 503 OR 504) protocol:HTTP",
       "selectedMeasurement": "count", "selectedMode": "traces",
       "value_operation": "row_count",
       "groupBy": [ { "field": "workload", "type": "string", "is_attribute": false } ],
       "labelOptions": { "label": "A" } },
     { "variables": [], "visible": false,
-      "filters":     { "protocol_type": ["HTTP"] },
-      "raw_filters": { "protocol_type": ["HTTP"] },
+      "filters": {}, "raw_filters": {},
+      "kql": "protocol:HTTP",
       "selectedMeasurement": "count", "selectedMode": "traces",
       "value_operation": "row_count",
       "groupBy": [ { "field": "workload", "type": "string", "is_attribute": false } ],

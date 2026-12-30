@@ -1,8 +1,8 @@
 ---
 name: kubesense-dashboards
-description: Create and edit KubeSense dashboards over metrics, logs, traces, real user monitoring (RUM) and infrastructure host maps — directly with the create-dashboard and update-dashboard MCP tools, or as preset JSON the user imports — with the exact schema, the fields that hard-fail import, and the fields that silently discard your data instead of erroring. Includes validate-dashboard-json for checking a preset before you commit to it.
+description: Use when the user wants a KubeSense dashboard built, edited or extended (panels over metrics, logs, traces, RUM or host maps), asks for dashboard preset JSON to import, asks what a panel on an existing dashboard shows, or has dashboard JSON that fails import or renders empty panels.
 metadata:
-  version: "2.8.0"
+  version: "3.0.0"
   author: kubesense
   repository: https://github.com/kubesense-ai/kubesense-mcp-skills
   tags: kubesense,dashboards,panels,json,import,preset,visualization,host-map,rum
@@ -30,15 +30,32 @@ Both go through the same server-side schema check, so a preset that passes
 - "Give me the dashboard JSON for…" → preset JSON
 - "Generate a dashboard preset" → preset JSON
 - "What does the X panel show" / "show me the X panel on the Y dashboard" →
-  `list-dashboards` for the id, then `run-dashboard-panel` with the panel's name. It runs
-  the saved queries with the dashboard's variables and the panel's time frame applied.
+  `list-dashboards` for the id, then `get-dashboard-details` for the panel's `panel_id`,
+  then `run-dashboard-panel` with that `panel_id`. A panel name still works. It runs the
+  saved queries with the dashboard's variables and the panel's time frame applied.
+  `list-dashboards` and `get-dashboard-details` return a `ui_url`; hand it to the user
+  verbatim rather than building one ([Linking to the UI](../kubesense-mcp/SKILL.md#linking-to-the-ui)).
 - "Change / fix / add a panel to the X dashboard" → `get-dashboard-details`, then
   `update-dashboard` — see [Editing an existing dashboard](#editing-an-existing-dashboard)
 
 ## Always Validate Before You Finish
 
 Call **`validate-dashboard-json`** on the preset before creating it or handing it over.
-It stores nothing, so call it as often as you need.
+It stores nothing and needs no approval, so call it as often as you need. It is also the
+**preview** for every dashboard write: validate first, then write once.
+
+| To preview | Send to `validate-dashboard-json` |
+|---|---|
+| a new dashboard | `document` (the preset) + `name`; also checks the name is free |
+| a copy | `clone_from` + `name`, no `document`; the source must be readable |
+| an edit | `dashboard_id` + `update-dashboard`'s arguments (`panel_operations` or `preset`, `preset_version`, `name`, `description`, `clear_description`) |
+| one panel | `panel` instead of `document`; findings point at `/panel/...` |
+
+An edit preview runs `update-dashboard`'s own checks (access, `preset_version`, KQL, panel
+operations) and reports `notes` and, for `panel_id` edits, the panels' **current**
+`panel_versions`; the new ones exist only after the write. It gives the same verdict the
+write tools give: a Basic or Advanced filter is a finding (rule `legacy_filter`), unless you
+pass `allow_legacy_filters` to check a preset a person will import by hand.
 
 ```
 # valid=false findings=2
@@ -139,9 +156,11 @@ Get these wrong and import is rejected with an error:
    `formula` | `infrastructure`. A RUM signal name from the MCP tools (`rum_view`) is
    not a `selectedMode` here; see [RUM query](#rum-query).
 9. **A logs/traces/events/rum query missing `columnFields`** — the single hard-required
-   field on those queries. A `rum` query also needs `rumEventType`.
+   field on those queries. A `rum` query also needs `rumEventType` and `rumApplicationType`.
 10. A `columnFields[]` entry with `field: ""`.
-11. A formula missing `expression`, or one containing lowercase letters or a decimal point.
+11. A formula missing `expression`, or one containing lowercase letters or a decimal point
+    (other than the variables `$__bucketDuration` and `$__timeFrame`), or a function call
+    such as `per_minute(A)`.
 12. A formula referencing an undefined label, referencing itself, placed *before* the
     queries it references, or with a multi-character label.
 13. A host map whose levels break host > pod > container, use a signal their entity lacks,
@@ -184,9 +203,10 @@ omitted field takes the default; a wrong one can take out its siblings.
 > [!WARNING]
 > **`gridLayout` must have at least as many entries as `panels`.** Panels and layout are
 > matched **positionally by array index**, not by the `i` value. A short top-level
-> `gridLayout` throws a TypeError when the dashboard renders. `validate-dashboard-json` and
-> `create-dashboard` refuse it (rule `grid_layout_covers_panels`); a server built before
-> that rule accepts it, so still check the count. Sub-grid layouts may be shorter. The `i` string
+> `gridLayout` throws a TypeError when the dashboard renders. `create-dashboard` and
+> `update-dashboard` add the missing cells below the existing layout (the result's `notes`
+> say so) and `validate-dashboard-json` warns; JSON you hand over to import is not completed,
+> so write every cell. Sub-grid layouts may be shorter. The `i` string
 > is only used to identify sub-grid rows (via a `sg-` prefix); real exports set it to the
 > index (`"0"`, `"1"`, …).
 
@@ -273,16 +293,22 @@ Three config fields the old format got wrong:
 
 ### Y-axis units
 
-`yAxisLabelFormatter` accepts **199 values** — the same enum as `fieldConfig.unit`. Common
+`yAxisLabelFormatter` accepts **221 values** — the same enum as `fieldConfig.unit`. Common
 ones: `auto`, `number`, `percentage`, `bytes`, `bytes/sec`, `nanoseconds`, `milliseconds`,
 `seconds`, `mCPU`, `CPU`. Use `nanoseconds` for any panel aggregating trace `duration` —
 the formatter auto-scales ns → µs/ms/s. Full list in
 [references/panel-config.md](./references/panel-config.md).
 
+For rates: `per_sec`, `per_min`, `per_hour`, and the `throughput` group — `reqps`/`reqpm`/
+`reqph`, `ops`/`opm`/`oph`, `eps`/`epm`/`eph`, `mps`/`mpm`/`mph` (Grafana's ids where
+Grafana has one). When nothing fits, `suffix:<text>` draws the text after the number,
+e.g. `"suffix:spans/min"` → `2.72K spans/min`. See
+[Custom units](./references/panel-config.md#custom-units).
+
 > [!WARNING]
-> `percent`, `percent_unit`, `short`, `ops`, `bps`, `celsius`, `fahrenheit`, and `none`
+> `percent`, `percent_unit`, `short`, `bps`, `celsius`, `fahrenheit`, and `none`
 > **do not exist** and silently become `auto`. Use `percentage`, `CPU` / `mCPU`,
-> `bytes/sec`, `number` instead.
+> `bytes/sec`, `number` instead. (`ops` does exist: operations per second.)
 
 ## Queries
 
@@ -326,9 +352,8 @@ supply is overwritten. Don't bother setting it.
   "selectedMode": "logs",
   "label": "A",
   "columnFields": [],
-  "filters": {},
+  "kql": "",
   "queryMode": "builder",
-  "filterMode": "MFD",
   "aggregation": { "function": "row_count" },
   "groupBy": [],
   "chart_type": "table",
@@ -354,10 +379,10 @@ supply is overwritten. Don't bother setting it.
   field, separate from the panel-level `panelType`. There is deliberately **no `treemap`
   arm**: the panel is not offered for SPL/SQL, so a `treemap` panel sets `chart_type` to
   `topList` the way a `stat` panel sets `table`.
-- `filterMode` — `MFD`, `ADVANCED_QUERY`, `SPL`, `SQL`. Use `ADVANCED_QUERY` for anything
-  MFD's equality-only filters can't express (e.g. a latency threshold). See **Filtering a
-  logs / traces / events / rum query** below: the WHERE clause goes in `filters.advanced_query`,
-  **never** in `query`.
+- `kql` — the filter, as KQL (see **Filtering a logs / traces / events / rum query**
+  below), **never** in `query`. The server saves it as `filterMode: "KQL"`; leave
+  `filterMode` and `filters` out. `filterMode` is written by hand only for `SPL` / `SQL`
+  panels.
 - `groupBy` entries use the same shape as `columnFields`.
 - `list` (array) and `value` (string) are the SPL/SQL column fields. There is no
   `topListLabel`/`topListValue`.
@@ -379,29 +404,46 @@ Get any of that wrong — missing `fields`, `type: "string"` on a numeric aggreg
 
 ### Filtering a logs / traces / events / rum query
 
-A WHERE clause is stored in the **filter store**, not in `query`:
+**Write the filter as KQL in the query's `kql` field**, the same syntax as the `query`
+argument of `search-logs` and `analyze-logs`
+(see [kubesense-mcp](../kubesense-mcp/SKILL.md#filter-syntax-kql-query)):
 
 ```json
 {
   "selectedMode": "traces",
   "label": "A",
   "columnFields": [],
-  "filterMode": "ADVANCED_QUERY",
-  "filters": { "advanced_query": ["service = checkout AND duration > 500"] },
+  "kql": "service:checkout duration_ms>500",
   "aggregation": { "function": "row_count" }
 }
 ```
 
-- `filters.advanced_query` is an array holding **one** WHERE string. `filterMode:
-  "ADVANCED_QUERY"` makes the panel open in the Advanced editor.
-- The WHERE syntax is the one the search/analyze tools accept: `=`, `!=`, `<`, `>`, `<=`,
-  `>=`, `LIKE`, `ILIKE`, `IN (...)`, combined with `AND`, `OR` and a prefix `NOT`: exclude a
-  list as `NOT namespace IN (a, b)`, never `namespace NOT IN (a, b)`.
-  Field names are the catalog labels from `get-fields` (same `signal`); prefix an attribute
-  with `@` (`@http.route = /api/orders`).
-- **`query` is only for SPL or SQL text** (`filterMode: "SPL"` / `"SQL"`). A WHERE clause
-  put in `query` is never run: the panel silently shows **every** row.
-- `filterMode: "MFD"` panels keep plain equality filters as `filters: {"<field>": ["<value>", ...]}`.
+The server compiles `kql` against the signal's field catalog, with the dashboard's
+variables bound, and saves `filterMode: "KQL"`, `filters.kql` (an array holding the one
+text). A text that does not compile is refused and nothing is saved. A term that names
+a variable the dashboard does not have is not refused: the panel runs without it.
+`field:*` means "has a value" and
+`-field:*` "has no value", on a column as well as an attribute.
+
+Basic chips (`filterMode: "MFD"`, `filters: {"<field>": [...]}`) and Advanced text
+(`filterMode: "ADVANCED_QUERY"`, `filters.advanced_query`) are refused on a logs, traces,
+events or RUM query, variable or overlay; send `kql` and leave out `filters` and
+`filterMode`. The key is `kql` here, not `query`, because on a dashboard query `query`
+holds SPL or SQL text; search, analyze and `create-alert` call the same text `query`.
+**A filter put in `query` is never run:** the panel silently shows every row.
+
+`get-dashboard-details` returns each filter as `kql`, or as `legacy`
+`{reason, detail}` when a dashboard saved before KQL holds a filter with no KQL form. Send
+a query back as read to keep it unchanged. To change the filter, send `kql` with no
+`filters`. Send a `legacy` query back unchanged to keep its stored filter.
+
+`validate-dashboard-json` accepts KQL-mode documents. A legacy-format preset still
+validates only with `allow_legacy_filters`, as a `legacy_filter` warning; by default it is a
+finding, because the write tools refuse it.
+
+Host map panels (`selectedMode: "infrastructure"`) are the exception: KQL has no
+infrastructure signal, so they keep their Basic / Advanced filter. See
+[references/host-map.md](./references/host-map.md).
 
 ### Events query
 
@@ -409,7 +451,7 @@ A WHERE clause is stored in the **filter store**, not in `query`:
 reviews, CI runs and jobs, deployments, security alerts, and events customers push. Same
 shape as a logs query (so `columnFields` is required), with these differences:
 
-- `filterMode` is `MFD` or `ADVANCED_QUERY`. Events have **no SPL or SQL**.
+- The filter is `kql`. Events have **no SPL or SQL**.
 - Fields come from `get-fields` with `signal: "events"`: `timestamp`,
   `severity` (`info` `success` `warning` `error` `critical`), `type`, `title`, `message`,
   `repository`, `actor`, `status`, `category`, `source`, `service`, `environment`,
@@ -423,10 +465,7 @@ shape as a logs query (so `columnFields` is required), with these differences:
   "selectedMode": "events",
   "label": "A",
   "columnFields": [],
-  "filterMode": "ADVANCED_QUERY",
-  "filters": {
-    "advanced_query": ["category = deployment AND severity IN (error, critical) AND environment = production"]
-  },
+  "kql": "category:deployment severity:(error OR critical) environment:production",
   "aggregation": { "function": "row_count" },
   "groupBy": [{ "field": "repository", "type": "string", "is_attribute": false }]
 }
@@ -439,25 +478,26 @@ The event type picks the table, so it is a second field, `rumEventType`:
 `session` | `view` | `action` | `error` | `resource` | `long_task`. Same shape as a logs
 query (so `columnFields` is required), with these differences:
 
+- `rumApplicationType` is required (`browser` or `mobile`); see the rule in
+  [kubesense-rum](../kubesense-rum/SKILL.md).
 - `rumEventType` is required. A `rum` query without it fails validation and is refused on
   save. The webapp repairs a missing one to `view`, silently changing the table.
 - **The stored form differs from the MCP form.** `analyze-telemetry` takes the event type
   inside the mode (`selectedMode: "rum_view"`). A panel stores `selectedMode: "rum"` plus
   `rumEventType: "view"`. To turn a tested `analyze-telemetry` query into a panel, split
   the mode and keep everything else.
-- `filterMode` is `ADVANCED_QUERY`. RUM has **no SPL or SQL**, and the panel editor has no
-  mode toggle for it. The WHERE clause goes in `filters.advanced_query`.
+- The filter is `kql`. RUM has **no SPL or SQL**.
 - Fields and rules come from [kubesense-rum](../kubesense-rum/SKILL.md): `get-fields` with
   the matching signal, LIKE only on low-cardinality fields, array fields filter-only, no
   group-by on a raw duration, `feature_flag.<key>` group-by on view and error only.
 - **Measure durations on the base field** (`lcp`, `duration`), which is stored in
-  nanoseconds. The `_ms` / `_s` twins (`lcp_ms`) are filter-only: use them in the
-  WHERE clause, never as an aggregation field or group-by. Leave `fieldConfig.unit`
+  nanoseconds. The `_ms` / `_s` twins (`lcp_ms`) are filter-only: use them in `kql`, never as an aggregation field or group-by. Leave `fieldConfig.unit`
   unset: the chart detects a base duration and shows it as a readable duration. A
   fixed `nanoseconds` unit prints the raw count (`12500000000.00ns`).
 - Numeric aggregations (`avg`, `sum`, `min`, `max`, `p50`, `p75`, `p90`, `p95`, `p99`)
   need `fields` with `type: "float"`, as on logs.
-- RUM is not offered on alert rules; see [kubesense-alerts](../kubesense-alerts/SKILL.md).
+- An alert rule can read the same RUM query; see
+  [kubesense-alerts → RUM Rules](../kubesense-alerts/SKILL.md#rum-rules).
 - Recipes (exact unique users and p75 with a `total` stat, crash-free users, Web Vital
   good/poor shares, Apdex, top errors and URLs, ANR rate):
   [kubesense-rum/references/dashboard-recipes.md](../kubesense-rum/references/dashboard-recipes.md).
@@ -466,10 +506,10 @@ query (so `columnFields` is required), with these differences:
 {
   "selectedMode": "rum",
   "rumEventType": "view",
+  "rumApplicationType": "browser",
   "label": "A",
   "columnFields": [],
-  "filterMode": "ADVANCED_QUERY",
-  "filters": { "advanced_query": ["browser_name = Chrome AND env = production"] },
+  "kql": "browser_name:Chrome env:production",
   "aggregation": {
     "function": "p90",
     "fields": [ { "field": "lcp", "type": "float", "is_attribute": false } ]
@@ -484,10 +524,32 @@ query (so `columnFields` is required), with these differences:
 { "selectedMode": "formula", "label": "C", "expression": "A/B", "visible": true, "fieldConfig": {} }
 ```
 
-`expression` must match `^[A-Z0-9+/*()-]+$` after whitespace is stripped. Consequences:
+`expression` may hold uppercase query labels, digits, `+ - * /`, parentheses, whitespace and
+the two time variables. Consequences:
 
 - **Uppercase only** — `a+b` fails.
 - **No decimal point** — `A*1.5` fails. Use `A*3/2`.
+- **No functions** — `per_minute(A)`, `rate(A)`, `abs(A)` all fail with a `formula_function`
+  error. Use the variables below.
+- **Two time variables**, both in seconds:
+
+  | Variable | Value |
+  |---|---|
+  | `$__bucketDuration` | width of one bucket (the panel's step) |
+  | `$__timeFrame` | length of the panel's query window |
+
+  `A / $__bucketDuration` is a per-second rate, `A * 60 / $__bucketDuration` per minute,
+  `A * 3600 / $__bucketDuration` per hour, `A * 60 / $__timeFrame` the window's average
+  per minute. The rate holds steady as the step changes. Any other `$` name, a variable
+  called like a function, or unprefixed `bucketDuration` fails. Pair a rate with a rate
+  unit: `per_min`, `reqpm`, or `suffix:spans/min`.
+- **In a stat's value** `$__bucketDuration` is the span the reduced value covers. It is the
+  whole window when `valueOptions.calculation` is `sum`, or unset on a logs, traces, RUM or
+  events query (whole range): 43332 spans over 900s gives `A * 60 / $__bucketDuration` =
+  2888.8/min. It is one bucket under `mean`, `last`, `max` and the other calculations, and
+  on a metrics query left unset (which reads as `last`). A formula whose inputs mix the two
+  gets no stat value.
+- **Not in alerts** — alert formulas refuse both variables (see kubesense-alerts).
 - Labels are **single letters A–Z**; a two-character label breaks the dependency check.
 - The formula must appear **after** the queries it references in the `queries` array.
 - It cannot reference itself, or a label that doesn't exist.
@@ -642,8 +704,13 @@ validate-dashboard-json  →  valid=true  →  create-dashboard
 ```
 
 `create-dashboard` takes `name`, `preset` (the object, or a JSON string containing it) and
-an optional `description`. It returns the dashboard id and its UI path — quote that path so
-the user can open it.
+an optional `description`. To copy a dashboard, pass `clone_from` (its id from
+`list-dashboards`) with `name` for the copy and no `preset`. It returns the dashboard id;
+refer to the dashboard as `[<name>](dashboard:<dashboard_id>)`, never as a URL.
+
+A dashboard of **yours** with the same `name` is refused, with its id, so you can edit it
+instead; other people's dashboards do not count. Pass `allow_duplicate_name: true` only when
+the user wants a second one.
 
 It is a **write tool**: only call it when the user has clearly asked for a dashboard to be
 created, and say what you are about to create before calling. If it refuses, the response
@@ -661,6 +728,15 @@ list-dashboards  →  get-dashboard-details  →  update-dashboard (panel_operat
 you are about to change, and call it only when the user asked for the change. It needs
 edit access on the dashboard.
 
+`list-dashboards` takes `search`, `type`, `limit` (default 50, max 200), `offset` (previous
+offset plus `returned`) and an optional KQL `query` over `name`, `type` (`system` or `user`),
+`integrated`, `created_by`, `owner`, `access` and `public` (e.g. `type:user name:*latency*`),
+ANDed with `search`, `type` and what the caller may see.
+
+Rows carry `updated_at` and `created_by`, most recently updated first. `total_count` in the
+header is the real number of matching dashboards; if `truncated=true`, say how many exist
+and page with `offset` or narrow by `type`.
+
 **System dashboards are read-only.** `list-dashboards` reports `type`: `system` for a
 dashboard KubeSense ships (one per integration service, such as "AWS RDS Overview" or
 "Kubernetes Pods Overview"), `user` for one a person made. `update-dashboard` refuses a
@@ -676,12 +752,24 @@ document in place and keeps everything you never saw.
 
 `get-dashboard-details` gives what the operations need:
 
-- `position` — the panel's index within its section, from 0. Panels have no id.
+- `panel_id` — the panel's stable id. Address a panel by it when you can; it does not
+  change when other panels move or are removed. The server assigns ids when a dashboard
+  is saved; a dashboard last saved before panel ids existed gets them on its next read.
+  If a row shows no `panel_id` (the server could not read the panel rows), use the
+  address below.
+- `panel_version` — the panel's version. Send it back as `panel_version` to refuse the
+  edit if someone changed that panel since you read it.
+- `variables_used` — the dashboard variables (`$name`, without the `$`) that the panel's
+  queries and title mention. Use it to pick which `variables` to override in
+  `run-dashboard-panel`.
+- `position` — the panel's index within its section, from 0. It is an address, not an
+  id, and it shifts when a panel before it is removed.
 - `sub_grid_id` — the row (sub-grid) the panel is in; empty for a top-level panel.
 - `tab_id` and `tab_title` — the tab the panel is on; empty on an untabbed dashboard. The
   response also lists the dashboard's tabs.
 - `preset_version` — pass it back unchanged as `preset_version`. **Required** with
-  `panel_operations`.
+  `panel_operations` that address panels by position and with a whole `preset`; optional
+  when every operation uses `panel_id`.
 - `rendered_promql` — on a builder-mode metrics query, the PromQL the panel runs (the
   stored `promql` is empty in builder mode), with `$$name` filters expanded to
   `<field>="$name"`. Read-only: it is not part of the stored query,
@@ -694,6 +782,29 @@ Each operation is one of:
 {"op": "add_panel", "panel": { /* the whole new panel */ }, "grid_layout": {"w": 6, "h": 4}}
 {"op": "remove_panel", "position": 0}
 ```
+
+**Address by `panel_id` when you have one.** `update_panel` and `remove_panel` accept
+`panel_id` in place of `tab_id`, `sub_grid_id` and `position`:
+
+```json
+{"op": "update_panel", "panel_id": "<id>", "panel_version": 3, "panel": {"name": "p99 latency"}}
+{"op": "remove_panel", "panel_id": "<id>"}
+```
+
+- No `preset_version` is needed. `panel_version` is optional. With it, the edit is refused
+  if that panel changed since you read it. Without it, the edit applies to the panel as it
+  is now.
+- All operations in one call use `panel_id`, or none does. A call that mixes them is
+  refused. `panel_version` without `panel_id` is also refused, as is an operation that
+  gives `panel_id` together with an address.
+- `add_panel` always uses the tab address: the server assigns the panel's id when it adds the panel.
+- A call with `panel_id` operations cannot also set `name`, `description` or `preset`. Send
+  those in a separate call.
+
+Name-and-position addressing and `preset_version` still work and behave as before. The
+result lists `panel_versions`, the new version of each panel you changed, to send back on the
+next edit of it. `update_panel` by `panel_id` also takes `grid_layout`, and may omit `panel`
+to only move or resize.
 
 A panel's address is `tab_id`, `sub_grid_id` and `position`. Add `"sub_grid_id": "<id>"`
 to act inside a row; omit it for the page's top-level panels. On a tabbed dashboard every
@@ -712,12 +823,12 @@ refuses the call, and the error lists the valid tab ids. On an untabbed dashboar
 - `add_panel` appends a whole panel, which must pass the same checks as
   `create-dashboard`. It takes no `position`. Without `grid_layout` it goes in a new row
   below everything else, sized like the section's first cell.
-- `remove_panel` takes only `position` (and `tab_id`, `sub_grid_id`); it removes the panel
-  and its layout cell.
+- `remove_panel` takes only `position` (and `tab_id`, `sub_grid_id`), or only `panel_id`;
+  it removes the panel and its layout cell.
 
 **Positions refer to the dashboard as you read it**, even after an earlier operation in
-the same call removed a panel — do not re-count. Target each position at most once per
-call; combine two edits to one panel into one `update_panel`. All operations are applied
+the same call removed a panel — do not re-count. A `panel_id` does not move at all. Target
+each panel at most once per call; combine two edits to one panel into one `update_panel`. All operations are applied
 in one write, and one bad operation refuses the whole call, naming
 `panel_operations[i]`.
 
@@ -726,6 +837,8 @@ in one write, and one bad operation refuses the whole call, naming
 | Message says | Do |
 |---|---|
 | `the dashboard changed since it was read` / `was saved by someone else` | Call `get-dashboard-details` again and rebuild the edit from the new positions and `preset_version`. Never reuse the old ones. |
+| `panel <id> changed since it was read` | Someone edited that panel after your `panel_version`. Read it again with `get-dashboard-details` and rebuild the edit from the new `panel_version`. |
+| `every operation uses panel_id when one does` / `give panel_id or tab_id, sub_grid_id and position, not both` | Use `panel_id` on every operation of the call, or on none. |
 | `position N does not exist` | Re-read; the position is out of range for that section. |
 | `sub-grids share id` / `panel(s) but … gridLayout entr(ies)` | That section cannot be edited by position — fall back to a whole `preset`. |
 | `preset and panel_operations cannot be combined` | Send one or the other. |
@@ -739,15 +852,54 @@ same conversation can use that without reading again.
 (reordering, restructuring rows, variables, and adding, removing, renaming or reordering
 tabs). Read with `get-dashboard-details raw=true`, which adds the full stored `preset`;
 change what you need; run it through `validate-dashboard-json`; send the whole object back
-as `preset`. Anything you leave out is deleted. Pass `preset_version` here too, so a
-concurrent save is refused instead of overwritten.
+as `preset`. Anything you leave out is deleted. `preset_version` is **required** here: a
+replace without it is refused, because it would silently overwrite an edit made since you
+read the dashboard.
 
 On a tabbed dashboard the preset you send **must keep the `tabs` key**. A preset with no
 `tabs` key over a tabbed dashboard looks like an old client that would drop the tabs, so
 the server refuses it with 409. Moving a panel to another tab is also a rewrite: take it
 out of one tab's `panels` and `gridLayout` and append it to the other's.
 
-A `name`- or `description`-only update needs neither.
+A `name`- or `description`-only update needs neither. `clear_description: true` removes the
+description; an empty `description` keeps it, and a title cannot be cleared.
+
+**Reading a large dashboard.** `get-dashboard-details` takes `panel_id` or `tab_id` to return
+only those panels (`panel_count` still counts all) and `summary: true` for one line per
+panel instead of the full queries. `raw: true` returns the whole preset and, with it, the
+panels table is that summary; pass `summary: false` to get both. Read the full JSON of one
+panel with its `panel_id`.
+
+### Running a panel
+
+`run-dashboard-panel` runs one saved panel and returns the data it shows. Prefer `panel_id`:
+
+```json
+{"panel_id": "<id>", "variables": [{"name": "cluster", "values": ["prod"]}], "from_time": "2026-11-05T08:00:00Z", "to_time": "2026-11-05T09:00:00Z"}
+```
+
+- `panel_id` replaces `panel` and the address. `dashboard_id` is optional with it. If you
+  give both, the panel must belong to that dashboard.
+- `variables` overrides dashboard variables for this run. Each entry is `{"name", "values"}`,
+  with the name written without the `$`. A variable you do not list keeps its saved value,
+  and an empty `values` list means All. A name the dashboard does not define is an error that
+  lists the valid ones. `variables_used` on the panel row shows which variables matter.
+- `from_time` and `to_time` are RFC3339. They apply only when the panel has no `time_frame`
+  of its own. The default is the last hour. `timezone` (IANA name, default UTC) sets where
+  `week_to_date`, `month_to_date`, `previous_week` and `previous_month` boundaries fall.
+- A name that matches several panels returns the candidates with their `panel_id`: retry
+  with one.
+
+Without a `panel_id`, give `dashboard_id` plus the panel's name (`panel`) or its `tab_id`,
+`sub_grid_id` and `position`, not both. Those inputs still work.
+
+### Preset JSON has no panel ids
+
+A panel id exists only on a dashboard that is stored on the server. Preset JSON that you
+hand over to import, or pass to `create-dashboard`, describes panels without ids. The
+server assigns the ids when it stores the dashboard, and `get-dashboard-details` always returns them. **Never add a `panel_id` or any
+other id to import JSON.** Import, export and Terraform work with the preset exactly as
+documented here. After import, call `get-dashboard-details` to read the ids.
 
 ### Handing over JSON to import
 

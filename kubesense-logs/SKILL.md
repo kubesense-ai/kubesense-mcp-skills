@@ -1,8 +1,8 @@
 ---
 name: kubesense-logs
-description: Search and aggregate Kubernetes logs via KubeSense MCP — the exact log field catalog (type, instance, container, node — not level/pod_name/host), WHERE syntax, body text search, counts and percentiles, and window-based pagination.
+description: Use when the user wants KubeSense logs searched, grepped, counted or aggregated — errors or a message from a pod, container, node or namespace, log volume over time, percentiles of a log field, or paging through search-logs / analyze-logs results. Joins and window functions go to kubesense-sql, piped SPL to kubesense-spl, ingestion-time changes to kubesense-log-pipelines.
 metadata:
-  version: "2.0.0"
+  version: "3.0.0"
   author: kubesense
   repository: https://github.com/kubesense-ai/kubesense-mcp-skills
   tags: kubesense,logs,search,clickhouse,observability,errors,log-analysis
@@ -11,8 +11,14 @@ metadata:
 # KubeSense Logs
 
 Requires the KubeSense MCP server; see **[kubesense-mcp](../kubesense-mcp/SKILL.md)** for
-connection, auth, and the shared WHERE-clause reference. Tools here resolve RBAC against
+connection, auth, and the shared KQL filter reference. Tools here resolve RBAC against
 the **`logs`** module.
+
+> [!NOTE]
+> This skill **reads** logs. To change how logs are parsed, masked, dropped or enriched as
+> they are ingested, use **[kubesense-log-pipelines](../kubesense-log-pipelines/SKILL.md)**
+> — and sample real lines here first: confirm the attribute names and the exact pattern a
+> processor will act on before writing it.
 
 ## Tools
 
@@ -28,7 +34,7 @@ window beats paginating raw rows, and is more accurate.
 
 ## Field Names — Catalog Labels Only
 
-The server **rejects storage column names** at every input slot (`where`,
+The server **rejects storage column names** at every input slot (`query`,
 `required_fields`, `group_by_fields`, `fields`, `sort_by`) with:
 
 ```
@@ -42,8 +48,9 @@ field "pod_name" is a storage column; use the catalog label "instance" instead
 | container | **`container`** | `container_name` |
 | node / host | **`node`** | `host` |
 | workload | `workload` | — |
+| service | `service` | — |
 | namespace | `namespace` | — |
-| cluster | `cluster` | — |
+| cluster (say "domain") | **`domain`** | `cluster` |
 | log message | `body` | — |
 | log format | `format` | — |
 | source | `source` | — |
@@ -51,13 +58,13 @@ field "pod_name" is a storage column; use the catalog label "instance" instead
 | app version | `app_version` | — |
 | environment | `env_type` | — |
 
-That is the complete set of 13 fields `get-fields` advertises for logs.
-Three more parse but are hidden from discovery: `timestamp`, `pattern_id`, `body_length`.
+Those are the fields `get-fields` advertises for logs; `get-fields` is the authority.
+Three more parse but are hidden from discovery: `timestamp`, `pattern` (group-by only, see
+[Top errors](#top--most-common-errors-group-by-pattern)), `body_length`.
 
 > [!WARNING]
-> **There is no `service` field on logs.** `service` exists only on traces
-> (→ `app_service`). `service = checkout` against logs returns
-> `unknown field "service" for signal=logs`. Use `workload` for the application name.
+> **`service` and `workload` are different fields.** `service` is the application name and
+> `workload` is the Kubernetes workload; check `get-fields` before filtering on either.
 >
 > **`node` on logs, `node_name` on traces.** The two signals disagree — logs use `node`
 > (→ `host`), traces use `node_name`. Carrying a field name across signals is a
@@ -78,50 +85,52 @@ Casing is significant — `type = error` matches nothing.
 > `example` column. The example generator misses several enum fields (including `type`)
 > and returns a blank cell for them. `enum_values` is always correct.
 
-## WHERE Syntax
+## Filter Syntax (KQL `query`)
 
 ```
-type = ERROR AND namespace = production
-type IN (ERROR, FATAL) AND workload = checkout
-NOT (env_type = dev)
-body ILIKE "%timeout%"
-@user.id = abc-123
+type:ERROR namespace:production
+type:(ERROR OR FATAL) workload:checkout
+-env_type:dev
+body:timeout
+body:*timeout*
+@user.id:abc-123
 ```
 
-Operators the WHERE parser actually accepts: `=` `!=` `<` `>` `<=` `>=` `LIKE` `ILIKE`
-`SUBSTR_ILIKE` `IN`, combined with `AND` / `OR` / `NOT` and parentheses.
+`field:value` is an exact, case-sensitive match on a column; `field:(a OR b)` matches any;
+`*` and `?` are wildcards (`workload:checkout-*`); `~` ignores case (`workload:~Checkout`)
+and is not needed on `body`, which always ignores case; `-field:value` or `NOT` excludes;
+terms separated by a space (or `AND`) must all hold, `OR` gives alternatives, parentheses
+group. `AND` binds tighter than `OR`. Numeric fields take `field>n`, `>=`, `<`, `<=`.
 
-> [!WARNING]
-> The `operators` column of `get-fields` **over-advertises**. `HAS_TOKEN`,
-> `HAS_ALL`, `HAS_ANY`, `LIKE_AND`, `ILIKE_LOG`, `IS_IP_ADDRESS` appear in the legend but
-> have **no WHERE-string syntax** — `body HAS_TOKEN oom` fails to parse. Stick to the
-> list above.
+**Log text** is `body`, and a word alone, `timeout`, means `body:timeout`. It matches the whole word
+(a token), so it finds "request timeout" but not "timeouts". `body:"node-agent"` or
+`body:"16.1.1"` is a phrase: it matches rows that contain exactly that text; `body:(timeout AND refused)` needs both words;
+`body:*timeout*` is a substring. Every body match ignores case.
 
-**Quoting.** Bare values may contain only letters, digits, `_`, `.`, `-`. Anything with a
-slash, colon, `%`, or space **must be double-quoted**:
+**Quoting.** Quote a value that has a space or a colon: `body:"connection refused"`,
+`@msg:"a b"`.
 
-```
-body ILIKE "%connection refused%"      ✓
-timestamp > "2026-07-30T10:00:00Z"     ✓
-body ILIKE %timeout%                   ✗ parse error
-```
-
-**`NOT IN` does not parse as a leaf.** Write `NOT (namespace IN (kube-system, default))`.
-
-**Attributes** carry an `@` prefix in WHERE and work correctly on logs:
+**Attributes** carry an `@` prefix in `query` and take every operator:
 
 ```
-@user.id = abc-123
-@http.status_code > 400
+@user.id:abc-123
+@http.status_code>400
+@latency>=100
+@session:*          (the attribute is set)
+-@env:dev
 ```
 
-Attribute operators: `=` `!=` `IN` `<` `>` `<=` `>=` `LIKE` `ILIKE`. Unquoted numeric
-attribute values are coerced to numbers, so `@latency > 100` compares numerically.
+`@latency>200` reads a number or text such as `"250"`. A value that is not a number matches
+neither a comparison nor its negation, and `-@k:v`, negated patterns and negated comparisons
+need the key to exist.
 
-> [!WARNING]
-> `exist(@field)` is **broken** on both signals — it emits an `EXIST` operator carrying a
-> value, which the validator rejects (`operator "EXIST" takes no values (got 1)`). There
-> is no working existence check. Filter on a concrete value instead.
+An unknown field or a bad form comes back as `query: <code>: <message> (at start-end)`. Read
+the message; `get-fields` lists the forms each field takes in its `forms` column.
+
+> [!NOTE]
+> `query` is the only filter argument. A call that sends the old `where`
+> (`type = ERROR AND namespace = production`) or any other legacy filter argument is
+> refused with a hint to send `query`.
 
 In `group_by_fields` / `fields` / `required_fields` / `sort_by` there is **no `@`** — set
 the flag instead:
@@ -136,7 +145,7 @@ the flag instead:
 {
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
-  "where": "type = ERROR AND namespace = production",
+  "query": "type:ERROR namespace:production",
   "required_fields": [
     { "field": "instance", "is_attribute": false },
     { "field": "body", "is_attribute": false }
@@ -145,33 +154,38 @@ the flag instead:
 }
 ```
 
-Output is TSV: a `# total_count=<N> error_count=<N> is_free_search=<bool>` line, a header
+Output is TSV: a `# total_count=<N> error_count=<N> unknown_level_count=<N> is_free_search=<bool>` line, a header
 row, then one row per log. `total_count` is for the **whole window**, ignoring
 `page_size` — compare it to the rows you received to know whether more exist.
 
-### Pagination is window-based
+**Default columns.** With no `required_fields` each row carries `timestamp`, `body`, `type`,
+`service`, `namespace`, `domain`, `instance` and `container`. The `uid` (row id) column is left out unless
+you list it in `required_fields`. The
+message column is named **`body`** in the output, as in `query` and `required_fields`; the
+old UI list called it `line`. Name `required_fields` for other columns or fewer, which also
+saves tokens.
 
-There is **no `page` or `offset` parameter.** The window is half-open
-(`from_time <= timestamp < to_time`), so you page by narrowing `to_time`:
+**`unknown_level_count`** is how many matching rows, over the whole window, have a level the
+server could not parse. Plain-text logs often carry no parsed level, so when it is large,
+`error_count` understates the errors. Search `body` for tokens before you call the window
+healthy (`body:*error*`), and say the level was not parsed.
 
-1. Query your real window.
-2. Take the **minimum** `timestamp` among the returned rows — do not assume the last row
-   is the oldest.
-3. Call again with the same `from_time` and `where`, and `to_time` = that minimum,
-   copied verbatim.
-4. Stop when a call returns fewer rows than `page_size`, or the answer is settled.
+**Counts can time out.** Each count gets about 15 s, and the rows are fetched alongside
+them, so a wide unscoped body search still returns rows. A count that did not finish reads
+`unknown`: `# total_count=unknown error_count=unknown unknown_level_count=unknown counts_timed_out=true is_free_search=…`.
+Say the totals are unknown rather than quoting a number, and narrow `query` or the window if
+the user needs one. With `total_count=unknown`, a full page does not mean the window is
+exhausted: keep paging until a page comes back with fewer rows than `page_size`.
 
-Timestamps are RFC3339 UTC with **millisecond** precision. Copy the cell exactly —
-truncating to whole seconds re-reads or skips rows within that second.
+### Pagination: follow `next_cursor`
 
-> [!IMPORTANT]
-> **A paged scan is a sample, not a census.** Rows are ordered
-> `toStartOfHour(timestamp) DESC, cluster DESC, timestamp DESC` — hour-bucket first, then
-> cluster. When one hour holds more matching rows than `page_size` across several
-> clusters, advancing `to_time` can skip rows in a cluster the scan hadn't reached. To
-> read exhaustively, pin `clusters` to a single cluster and use a large `page_size`.
-> Otherwise prefer a bigger `page_size` over more pages, and `analyze-logs` over
-> pagination for anything aggregate.
+Follow the cursor as described in [Pagination](../kubesense-mcp/SKILL.md#pagination). `sort`
+is `newest_first` (default) or `oldest_first`; the cursor works for either. When
+`total_count=unknown`, a page shorter than `page_size` is the only end signal.
+
+Prefer a bigger `page_size` (up to 200) over more pages, and `analyze-logs` over pagination
+for anything aggregate. A cell over 2048 bytes is cut and ends `…[+N bytes]`; the response
+stops at 256 KB with `truncated=true`, so list fewer `required_fields` to fit more rows.
 
 ### `is_free_search`
 
@@ -180,7 +194,7 @@ table instead of the pre-aggregated rollups — slower, but the only way to see 
 text. It is computed automatically and reported in the output header. Column-only
 filters stay on the fast rollup path.
 
-`body ILIKE "…"` here is rewritten server-side to use the body text index. Raw SQL gets
+A `body:` term here is compiled server-side to use the body text index. Raw SQL gets
 no such rewrite, so do not move a message search into `execute-sql` unless the shape
 needs it — and if it does, follow *Searching Log Text* in
 [kubesense-sql](../kubesense-sql/SKILL.md).
@@ -192,7 +206,7 @@ needs it — and if it does, follow *Searching Log Text* in
   "from_time": "2026-07-30T10:00:00Z",
   "to_time": "2026-07-30T11:00:00Z",
   "query_type": "range",
-  "where": "type = ERROR",
+  "query": "type:ERROR",
   "group_by_fields": [ { "field": "workload", "is_attribute": false } ],
   "value_operation": "row_count",
   "sort_direction": "DESC",
@@ -213,8 +227,59 @@ needs it — and if it does, follow *Searching Log Text* in
 > `value_operation: "count"` is **not valid** — the correct name is `row_count`. The tool
 > schema's own summary line says "Common: count, avg, …", which is wrong.
 
-`body` cannot be used in `group_by_fields` (it doesn't exist on the rollup tables). It is
-a filter-only field. Group by `pattern_id` if you want to cluster similar messages.
+### Top / most common errors: group by `pattern`
+
+Grouping by `body` is the wrong tool for "what is the top error". Bodies embed timestamps,
+UUIDs, IPs and counters, so every occurrence is its own group of 1 and the real top error
+ranks below noise. Group by **`pattern`** instead: the body with timestamps, UUIDs, IPs, hex
+runs and numbers masked (`<ts>`, `<uuid>`, `<ip>`, `<hex>`, `#`), so every occurrence of one
+message counts together.
+
+```json
+{
+  "from_time": "2026-07-30T10:00:00Z",
+  "to_time": "2026-07-30T11:00:00Z",
+  "query_type": "instant",
+  "query": "type:ERROR workload:cds-app",
+  "group_by_fields": [ { "field": "pattern", "is_attribute": false } ],
+  "value_operation": "row_count",
+  "sort_direction": "DESC",
+  "limit": 10
+}
+```
+
+On an `instant` or `range` query each `pattern` series carries a **`sample`**, one real body line from that group, truncated to
+300 characters, so you can read an actual message without a second `search-logs` call:
+
+```json
+{ "A": { "series": [
+  { "labels": { "pattern": "db timeout after #ms for <uuid>" },
+    "sample": "db timeout after 5012ms for 3f2a9c1e-7b1d-4c55-9a0e-1d2f3a4b5c6d",
+    "value": 42 } ] } }
+```
+
+`sample` is one line from the group, not the group's worst or latest. Formula results do not
+carry it.
+
+Rules for `pattern`:
+
+- **Group-by only.** It is not listed by `get-fields`. It is rejected in a `query` (in
+  `search-logs`, the analyze tools and `create-alert`) and in `search-logs` `required_fields`
+  (it cannot be a result column); filter on `body` (for example `body:*timeout*`),
+  then group by `pattern` in `analyze-logs`, `analyze-telemetry` or `execute-sql`. To see
+  the raw lines, project `body`.
+- **A `query` is required.** It runs a regex over every matching raw row, so narrow by
+  `type`, `workload`, `namespace` first. An empty `query` is rejected.
+- Works in `analyze-logs`, `analyze-telemetry` (a logs query) and `execute-sql`, where it is
+  a column: see [kubesense-sql](../kubesense-sql/SKILL.md#top-errors-by-message-pattern).
+
+> [!WARNING]
+> **Unparsed severity.** Plain-text logs may not have their level parsed: a line containing
+> `| ERROR |` was stored as `type:UNKNOWN`. When `type:ERROR` returns little but
+> `UNKNOWN` dominates, also search `body` for tokens such as `ERROR` or `Exception`
+> (`type:UNKNOWN body:*error*`) and tell the user the level was not parsed, so
+> the count is by message text, not by severity. `search-logs` reports the size of this gap as
+> `unknown_level_count` in its header.
 
 ### Output shape
 
@@ -227,15 +292,15 @@ the top-N cap.
 ## Worked Examples
 
 **Error count per workload, last hour, as a trend**
-`query_type: range`, `where: "type = ERROR"`,
+`query_type: range`, `query: "type:ERROR"`,
 `group_by_fields: [{"field":"workload"}]`, `value_operation: row_count`
 
 **How many distinct pods logged a fatal error right now**
-`query_type: instant`, `where: "type = FATAL"`, `value_operation: unique_count`,
+`query_type: instant`, `query: "type:FATAL"`, `value_operation: unique_count`,
 `fields: [{"field":"instance"}]`
 
 **Read the actual timeout messages**
-`search-logs`, `where: 'body ILIKE "%timeout%" AND workload = checkout'`,
+`search-logs`, `query: "body:*timeout* workload:checkout"`,
 `required_fields: [{"field":"instance"},{"field":"body"}]`, `page_size: 50`
 
 **Error rate as a percentage** — needs two queries plus a formula, so use
@@ -247,16 +312,18 @@ the top-N cap.
    you will query — attribute keys are window-scoped.
 2. Use catalog labels: `type`, `instance`, `container`, `node`. Never `level`, `pod_name`,
    `container_name`, `host`.
-3. There is no `service` field on logs — use `workload`.
+3. `service` is the application name, `workload` the Kubernetes workload; they can differ.
 4. `type` values are UPPERCASE (`ERROR`, not `error`). Read casing from `enum_values`,
    never from `example`.
-5. Quote any value containing `/`, `:`, `%`, or a space.
-6. `NOT (x IN (...))`, not `x NOT IN (...)`.
-7. Stick to `=  !=  <  >  <=  >=  LIKE  ILIKE  SUBSTR_ILIKE  IN` — the advertised
-   token/index operators have no WHERE syntax.
+5. Quote any value containing a space or a colon.
+6. Exclude with `-field:value` or `-field:(a OR b)`; there is no `NOT IN`.
+7. Use only the forms `get-fields` lists for a field, and `body:` for message text.
 8. `value_operation` is `row_count`, not `count`.
 9. `analyze-logs` for counts and trends; `search-logs` only to read messages. Never
    paginate to compute an aggregate.
-10. Page by narrowing `to_time` to the **minimum** timestamp returned; there is no offset.
-    Treat multi-cluster paged scans as samples unless you pin one cluster.
-11. `body` is filter-only — it cannot be a group-by.
+10. Page with `cursor=<next_cursor>` and the same arguments; there is no offset.
+11. For "top / most common errors" group by `pattern` with a `query` filter, never by `body`
+    (every raw body is unique). `pattern` is group-by only.
+12. Hand the user the result's `ui_url` verbatim so they can open the same query; never build
+    a KubeSense URL, and pass `clusters` to pin the domain. See
+    [Linking to the UI](../kubesense-mcp/SKILL.md#linking-to-the-ui).

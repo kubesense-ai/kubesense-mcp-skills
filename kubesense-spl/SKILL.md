@@ -1,6 +1,6 @@
 ---
 name: kubesense-spl
-description: Write, validate and run KubeSense SPL — the piped log query language — via validate-spl and execute-spl. Covers the storage-name field contract that inverts every other KubeSense surface, log_processed attributes, the command and aggregation vocabulary, and why an SPL query can compile and still fail.
+description: Use when the user writes, pastes or asks for an SPL query (the piped, Splunk-style log language), mentions the SPL tab, or needs one validated, run or fixed with validate-spl / execute-spl in KubeSense.
 metadata:
   version: "2.0.0"
   author: kubesense
@@ -142,6 +142,11 @@ silently, exactly as a wrong `@attr` does on the SQL side. Confirm keys with
 ## Limits
 
 - **1000 rows** unless the pipeline ends with `| head N`, `| tail N` or `| limit N`.
+- **Cells are cut at 2 KB** (`…[+N bytes]`), the result at 256 KB. Pass `max_cell_bytes`
+  (max 1 MB) on `execute-spl` to read a long value; the result then stops at
+  `max(256 KB, 2×max_cell_bytes)`, so use a `| head N` small enough to fit.
+- A runtime failure is `status=failed`, not `valid=false`; `# warning=` lines say when a
+  catalog label such as `type` or `instance` was read as an attribute.
 - Read-only; filesystem, network and system functions are rejected.
 - Unavailable to roles scoped to specific clusters, namespaces or workloads — the SPL endpoints apply
   a cluster filter only and cannot enforce finer rules. Use `search-logs` / `analyze-logs`, which do.

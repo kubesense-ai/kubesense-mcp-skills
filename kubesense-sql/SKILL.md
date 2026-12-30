@@ -1,6 +1,6 @@
 ---
 name: kubesense-sql
-description: Run raw ClickHouse SQL against KubeSense logs and traces via execute-sql / validate-sql — the queryable column set, the $__timeFilter/$__clusters macros, @attr access, and the joins, CTEs and window functions the analyze-* tools cannot express.
+description: Use when a KubeSense logs or traces question needs raw ClickHouse SQL — a join, CTE, subquery or window function the analyze-* tools cannot express — or when writing, validating or fixing an execute-sql / validate-sql query.
 metadata:
   version: "2.0.1"
   author: kubesense
@@ -23,7 +23,8 @@ matching the `signal` you pass.
 | `execute-sql` | The query is right | Result rows as TSV |
 
 Both SQL tools take the same arguments: `signal` (`"logs"` or `"traces"`), `query`,
-`from_time`, `to_time`, and optional `clusters`.
+`from_time`, `to_time`, and optional `clusters`. `execute-sql` also takes `dry_run: true`
+(same output as `validate-sql`, nothing scanned) and `max_cell_bytes`.
 
 ## Use SQL Only When analyze-* Cannot
 
@@ -48,26 +49,25 @@ If you find yourself writing `SELECT field, count(*) ... GROUP BY field`, stop �
 
 ### A filter condition is never the reason to use SQL
 
-The `where` argument of `search-*` / `analyze-*` is the same language as the **Advanced**
-query tab on the Logs and Traces pages. If a condition can be written there, write it
-there — the server rewrites `body` searches to the text-index form and routes
+The filter of `search-*` / `analyze-*` is the KQL `query` argument. If a condition can be
+written there, write it there — the server compiles `body` searches to the text-index form and routes
 column-only filters to the pre-aggregated rollup tables. SQL does neither: it always
 reads the raw table and runs your predicate as typed.
 
 Decide in this order:
 
-1. Can the **condition** be written as a `where` string — `=` `!=` `<` `>` `LIKE` `ILIKE`
-   `SUBSTR_ILIKE` `IN`, `AND` / `OR` / `NOT`, `@attr` filters, `body ILIKE "%…%"`? →
+1. Can the **condition** be written in KQL — `field:value`, `field:(a OR b)`, `*` wildcards,
+   `>` `>=` `<` `<=`, `AND` / `OR` / `NOT`, `@attr` filters, `body:timeout`, `body:*timeout*`? →
    `search-*` / `analyze-*`. This covers nearly every "find / count lines where …".
 2. Is it only the **shape of the result** that does not fit (join, CTE, window function,
    arithmetic across aggregates)? → SQL, keeping the same conditions and following
    *Searching Log Text* below for anything on `body`.
-3. Does the condition itself need something the `where` language lacks — a regex, a
+3. Does the condition itself need something KQL lacks — a regex, a
    comparison between two columns, a function of a column? → SQL, with an indexed
    predicate alongside it to narrow the scan first (a `workload` / `namespace` equality,
    or a `hasToken(lower(body), …)` for a word the regex must contain).
 
-Several values for one field is `IN` or `OR` in the `where` string, not a reason for SQL.
+Several values for one field is `field:(a OR b)` in KQL, not a reason for SQL.
 
 ## Tables
 
@@ -111,7 +111,7 @@ Do not conclude a name is invalid because discovery omitted it:
 | Field | Signal | Note |
 |---|---|---|
 | `timestamp` | both | **Not listed by discovery**, yet every query needs it for `$__timeFilter(timestamp)` |
-| `duration_ms` | traces | Milliseconds. Discovery would show `duration` (nanoseconds) — SQL **rejects** that name |
+| `duration_ms` | traces | Milliseconds, the same field `analyze-traces` takes. SQL **rejects** the legacy nanosecond `duration` |
 | `primary_namespace`, `primary_workload` | traces | The perspective columns |
 | `body_length` | logs | Computed as `length(body)` |
 
@@ -120,9 +120,9 @@ Also queryable but not catalog fields: `cluster` (same column as `domain`, and w
 `float_attributes` on logs, `attribute_names` / `attribute_values` on traces.
 
 > [!WARNING]
-> **`duration` vs `duration_ms` is the trap that bites hardest.** `analyze-traces` takes
-> `duration` in nanoseconds. SQL takes `duration_ms` in **milliseconds** and rejects
-> `duration` entirely. A threshold carried across from an analyze call is off by 10⁶.
+> **Use `duration_ms` (milliseconds) here and in `analyze-traces` alike.** SQL rejects the
+> legacy nanosecond `duration` entirely, and a threshold copied from an old query that used
+> it is off by 10⁶.
 
 ## Macros
 
@@ -141,12 +141,21 @@ WHERE $__timeFilter(timestamp) AND $__clusters AND type = 'ERROR'
 GROUP BY workload ORDER BY cnt DESC
 ```
 
-`$__timeFilter` takes the **column name** `timestamp` on both signals. Plain SQL time
-predicates work too (`WHERE timestamp >= now() - INTERVAL 1 HOUR`), but the macro keeps
-the query aligned with the window you passed.
+`$__timeFilter` takes the **column name** `timestamp` on both signals.
+
+**Every query needs the window in its `WHERE`**: `$__timeFilter(timestamp)`, or `timestamp`
+compared with both `$__fromTime` and `$__toTime`. `from_time` / `to_time` reach the SQL only
+through these macros, so without them the query reads all stored data, and the server
+refuses it. A fixed predicate such as `timestamp >= now() - INTERVAL 1 HOUR` does not count:
+set `from_time` / `to_time` instead.
+
+The server only checks that a macro is present, not that it bounds every row:
+
+- Put `OR` conditions in parentheses: `(a OR b) AND $__timeFilter(timestamp)`.
+- Each CTE, subquery or `UNION` arm that reads `logs` or `traces` needs its own.
 
 > [!NOTE]
-> String values in SQL use **single quotes** (`type = 'ERROR'`), unlike the `where`
+> String values in SQL use **single quotes** (`type = 'ERROR'`), unlike the KQL `query`
 > argument of the analyze/search tools, which uses bare words or double quotes. Enum
 > casing is unchanged: `ERROR` uppercase on logs, `error` lowercase on traces `status`.
 
@@ -184,7 +193,7 @@ WHERE toFloat64OrNull(@latency_ms) > 500
 > decompresses the whole message column. On a production cluster a multi-day search
 > written this way has read terabytes and stalled ingestion for everyone.
 
-`search-logs` and `analyze-logs` rewrite `body ILIKE "…"` to the indexed form for you.
+`search-logs` and `analyze-logs` compile a KQL `body:` term to the indexed form for you.
 **SQL does not** — it runs the predicate exactly as written. So prefer those tools for
 "find lines containing X", and when the search has to live inside SQL, write one of:
 
@@ -257,8 +266,13 @@ window and the cluster filter first.
 
 ## Limits
 
-- **1000 rows** unless the query carries its own `LIMIT`. Aggregate in SQL rather than
-  pulling rows back to count them.
+- **1000 rows** unless the query carries its own `LIMIT`; a result of exactly 1000 rows reads
+  as `truncated=true`. Aggregate in SQL rather than pulling rows back to count them.
+- **Cells are cut at 2 KB**, ending `…[+N bytes]`, and the whole result at 256 KB. Pass
+  `max_cell_bytes` (max 1 MB) to read a long value such as a full log body; the result then
+  stops at `max(256 KB, 2×max_cell_bytes)`, so use a `LIMIT` small enough to fit.
+- A query that runs past 2 minutes returns `status=failed`: narrow the window, add a
+  selective `WHERE` or aggregate.
 - Execution is read-only. `INSERT` / `ALTER` / `DROP`, multiple statements, and functions
   that reach outside the table (`sleep`, `url`, `s3`, `file`, `remote`, `mysql`) are
   rejected.
@@ -272,6 +286,21 @@ window and the cluster filter first.
 > not try to express the scope in the SQL yourself.
 
 ## Worked Examples
+
+### Top errors by message pattern
+
+`pattern` is a derived logs column: `body` with timestamps, UUIDs, IPs, hex ids and numbers
+masked. Group by it for "most common error", never by `body`, whose every line is unique.
+It is for `GROUP BY` and the select list only; filter on `body`, not `pattern`.
+`SELECT *` does not include it, and it runs a regex over every row read, so keep the `WHERE`
+selective.
+
+```sql
+SELECT pattern, count() AS n
+FROM logs
+WHERE $__timeFilter(timestamp) AND $__clusters AND type = 'ERROR' AND workload = 'cds-app'
+GROUP BY pattern ORDER BY n DESC LIMIT 10
+```
 
 **Compare this hour against the same hour yesterday, in one result**
 
@@ -314,8 +343,8 @@ More patterns: [references/recipes.md](references/recipes.md).
 ## Rules
 
 1. Try `analyze-*` first. Use SQL only for joins, CTEs, window functions, or arithmetic
-   across aggregates. If the condition can be written as a `where` string (the Advanced
-   query language), it does not belong in SQL.
+   across aggregates. If the condition can be written in the KQL `query` argument, it
+   does not belong in SQL.
 2. Call `get-fields` with the query's `signal` and window before writing the query.
 3. `validate-sql` before `execute-sql` for anything non-trivial, and **read the
    `rewritten_sql`** it returns.
@@ -323,9 +352,11 @@ More patterns: [references/recipes.md](references/recipes.md).
 5. Catalog labels, never storage columns: `type` not `level`, `instance` not `pod_name`,
    `service` not `app_service`, `domain` not `customer_identifier`.
 6. `duration_ms` (milliseconds) on traces. `duration` is rejected — do not carry a
-   nanosecond threshold over from `analyze-traces`.
+   nanosecond threshold over from an old query.
 7. `timestamp` is valid on both signals even though discovery does not list it.
-8. Single quotes for string values — SQL, not the `where` mini-language.
+   Every query needs `$__timeFilter(timestamp)`, or `timestamp` compared with both
+   `$__fromTime` and `$__toTime`, in `WHERE`. One without it is refused.
+8. Single quotes for string values — SQL, not the KQL `query` language.
 9. Attribute keys are never validated. All-empty column = wrong key, not missing data.
 10. An empty result set is an answer. Check the window before rewriting the query.
 11. Aggregate in SQL; never paginate rows to compute a total. 1000-row cap.
